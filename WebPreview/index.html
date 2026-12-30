@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>HURRICANE — 3D Open World Action</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #07090f; color: #f8fafc; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; touch-action: none; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    #loginOverlay {
+      position: fixed; inset: 0; z-index: 50;
+      background: radial-gradient(circle at 50% 30%, #1e293b 0%, #05070d 75%);
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .card {
+      width: min(440px, 100%); background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 16px;
+      padding: 26px; box-shadow: 0 24px 60px rgba(0,0,0,0.65); text-align: center;
+    }
+    .title {
+      font-size: 36px; font-weight: 900; letter-spacing: 5px;
+      background: linear-gradient(90deg, #f97316, #facc15, #38bdf8);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      margin-bottom: 6px;
+    }
+    .subtitle { font-size: 13px; color: #94a3b8; margin-bottom: 18px; }
+    input[type="text"] {
+      width: 100%; padding: 12px 14px; border-radius: 10px;
+      border: 1px solid #334155; background: #0b1120; color: #fff;
+      font-size: 15px; outline: none; margin-bottom: 12px; text-align: center;
+    }
+    input[type="text"]:focus { border-color: #38bdf8; }
+    .btn {
+      padding: 10px 16px; border: none; border-radius: 10px; font-weight: 700;
+      cursor: pointer; font-size: 13px; color: #fff; transition: transform 0.1s, opacity 0.15s;
+    }
+    .btn:active { transform: scale(0.96); }
+    .btn-primary { background: linear-gradient(135deg, #0284c7, #2563eb); width: 100%; padding: 13px; font-size: 15px; }
+    .btn-amber { background: #d97706; }
+    .btn-green { background: #16a34a; }
+    .btn-red { background: #dc2626; }
+    .btn-slate { background: rgba(30, 41, 59, 0.88); border: 1px solid rgba(148,163,184,0.3); }
+
+    #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; display: none; }
+    #hud .interactive { pointer-events: auto; }
+
+    #topBar {
+      position: absolute; top: 10px; left: 10px; right: 10px;
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+    }
+    .pill {
+      background: rgba(9, 13, 24, 0.78); backdrop-filter: blur(8px);
+      border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 10px;
+      padding: 7px 12px; font-size: 12px; display: flex; align-items: center; gap: 10px;
+    }
+    .cash { color: #4ade80; font-weight: 800; font-size: 15px; }
+    .stars { color: #facc15; font-size: 14px; letter-spacing: 2px; }
+    .badge { padding: 3px 7px; border-radius: 6px; font-size: 11px; font-weight: 700; background: #1e293b; color: #cbd5e1; }
+    .badge.ok { background: rgba(22, 163, 74, 0.25); color: #4ade80; border: 1px solid rgba(74,222,128,0.4); }
+    .badge.warn { background: rgba(239, 68, 68, 0.25); color: #f87171; border: 1px solid rgba(248,113,113,0.4); }
+
+    #weatherBar { display: flex; gap: 5px; flex-wrap: wrap; }
+    #minimapWrap {
+      position: absolute; top: 68px; right: 12px; width: 136px; height: 136px;
+      border-radius: 14px; overflow: hidden; border: 2px solid rgba(56, 189, 248, 0.55);
+      background: rgba(7, 10, 18, 0.85);
+    }
+    #minimapCanvas { width: 100%; height: 100%; display: block; }
+
+    #toast {
+      position: absolute; top: 72px; left: 50%; transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.92); border: 1px solid #38bdf8;
+      padding: 9px 18px; border-radius: 999px; font-size: 13px; font-weight: 700;
+      opacity: 0; transition: opacity 0.25s; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis;
+    }
+    #toast.show { opacity: 1; }
+
+    #missionBox {
+      position: absolute; top: 68px; left: 12px; max-width: 270px;
+      background: rgba(9, 13, 24, 0.8); border: 1px solid rgba(250, 204, 21, 0.35);
+      border-radius: 12px; padding: 10px 12px; font-size: 12px; line-height: 1.45;
+    }
+    #missionBox strong { color: #facc15; display: block; margin-bottom: 3px; }
+
+    #actionDock {
+      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: 95vw;
+    }
+
+    #modal {
+      position: fixed; inset: 0; z-index: 40; display: none;
+      background: rgba(3, 6, 14, 0.72); backdrop-filter: blur(5px);
+      align-items: center; justify-content: center; padding: 16px;
+    }
+    #modal.open { display: flex; }
+    .modal-body { text-align: left; }
+    .shop-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 9px 10px; background: rgba(30, 41, 59, 0.65); border-radius: 10px; margin-bottom: 8px;
+    }
+
+    /* Mobile Touch Controls */
+    #touchControls { position: absolute; inset: 0; pointer-events: none; display: none; }
+    #joyBase {
+      position: absolute; bottom: 82px; left: 24px; width: 112px; height: 112px;
+      border-radius: 50%; background: rgba(255,255,255,0.08); border: 2px solid rgba(255,255,255,0.22);
+      pointer-events: auto;
+    }
+    #joyKnob {
+      position: absolute; left: 36px; top: 36px; width: 40px; height: 40px;
+      border-radius: 50%; background: rgba(56, 189, 248, 0.8);
+    }
+    #touchBtns {
+      position: absolute; bottom: 82px; right: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+      pointer-events: auto;
+    }
+    .tbtn {
+      width: 62px; height: 48px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.25);
+      background: rgba(15, 23, 42, 0.78); color: #fff; font-weight: 800; font-size: 11px;
+    }
+    #controlsHint {
+      position: absolute; bottom: 60px; left: 12px; font-size: 11px; color: #94a3b8;
+      background: rgba(9, 13, 24, 0.65); padding: 5px 9px; border-radius: 8px;
+    }
+    @media (max-width: 720px) { #controlsHint { display: none; } }
+  </style>
+</head>
+<body>
+
+<div id="loginOverlay">
+  <div class="card">
+    <div class="title">HURRICANE</div>
+    <div class="subtitle">3D Open-World Action · Browser & Play Store Edition</div>
+    <input id="playerNameInput" type="text" maxlength="10" placeholder="Enter Unique Player Name (max 10)" />
+    <button class="btn btn-primary" onclick="startGame()">ENTER HURRICANE CITY</button>
+    <p style="font-size:11px;color:#64748b;margin-top:12px;">
+      Small Town (Gavn) · Mid-Tier City · Galaxy City · GTA Cars · 5-Star Police · VPN Escape · Robin Mafia
+    </p>
+  </div>
+</div>
+
+<div id="hud">
+  <div id="topBar">
+    <div class="pill interactive">
+      <span id="hudName" style="font-weight:800;color:#38bdf8;">GUEST</span>
+      <span class="cash" id="hudCash">$2,000</span>
+      <span id="hudCity" style="font-weight:700;">Small Town (Gavn)</span>
+      <span class="stars" id="hudStars">☆☆☆☆☆</span>
+    </div>
+    <div class="pill interactive">
+      <span id="badgePhone" class="badge warn">No Phone</span>
+      <span id="badgePass" class="badge warn">No Passport</span>
+      <span id="badgeVpn" class="badge">VPN Off</span>
+      <span id="hudWeapon" class="badge ok">Pistol</span>
+    </div>
+    <div id="weatherBar" class="pill interactive">
+      <button class="btn btn-slate" onclick="setWeather('summer')">Summer</button>
+      <button class="btn btn-slate" onclick="setWeather('winter')">Winter</button>
+      <button class="btn btn-slate" onclick="setWeather('monsoon')">Monsoon</button>
+      <button class="btn btn-slate" onclick="toggleTouchMode()">Touch/PC</button>
+    </div>
+  </div>
+
+  <div id="missionBox">
+    <strong>ROBIN NETWORK &amp; PROGRESSION</strong>
+    <div id="missionText">1. Buy Phone ($400) &amp; create 6-digit number.<br>2. Get Passport ($1,500) to cross Toll Borders.<br>3. Deliver Drug Bags from Gavn to Robin in Galaxy City ($25,000).</div>
+  </div>
+
+  <div id="minimapWrap"><canvas id="minimapCanvas" width="136" height="136"></canvas></div>
+  <div id="toast">Welcome to Hurricane!</div>
+  <div id="controlsHint">WASD: Move/Drive · Space: Shoot · E: Steal/Exit Car · Q: Switch Weapon · M: Shop/Phone</div>
+
+  <div id="actionDock" class="interactive">
+    <button class="btn btn-primary" style="width:auto;" onclick="openShop()">Shop / Phone / Passport</button>
+    <button class="btn btn-amber" onclick="interactCar()">Steal / Exit Car (E)</button>
+    <button class="btn btn-slate" onclick="switchWeapon()">Switch Weapon (Q)</button>
+    <button class="btn btn-green" onclick="interactContext()">Mission / Home</button>
+  </div>
+
+  <div id="touchControls">
+    <div id="joyBase"><div id="joyKnob"></div></div>
+    <div id="touchBtns">
+      <button class="tbtn" style="background:#dc2626;" ontouchstart="touchShoot(true)" ontouchend="touchShoot(false)">FIRE</button>
+      <button class="tbtn" style="background:#d97706;" onclick="interactCar()">CAR</button>
+      <button class="tbtn" onclick="switchWeapon()">WEAP</button>
+      <button class="tbtn" style="background:#16a34a;" onclick="interactContext()">ACT</button>
+    </div>
+  </div>
+</div>
+
+<div id="modal">
+  <div class="card modal-body">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <h3 id="modalTitle" style="color:#38bdf8;">HURRICANE SHOP &amp; PROGRESSION</h3>
+      <button class="btn btn-red" onclick="closeModal()">X</button>
+    </div>
+    <div id="modalContent"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.min.js"></script>
+<script>
+const SAVE_KEY = "hurricane_webgl_save_v1";
+let state = {
+  name: "GUEST_4836",
+  cash: 2000,
+  hasPhone: false,
+  phoneNumber: "",
+  hasPassport: false,
+  hasVpn: false,
+  weapons: ["Pistol"],
+  currentWeaponIdx: 0,
+  wanted: 0,
+  city: "Small Town (Gavn)",
+  weather: "summer",
+  bagsCollected: 0,
+  bagsDelivered: 0,
+  inCar: false,
+  jailedUntil: 0
+};
+
+function saveState() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch(e){} }
+function loadState() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw) state = { ...state, ...JSON.parse(raw) };
+  } catch(e){}
+}
+loadState();
+if (state.name && state.name !== "GUEST_4836") document.getElementById("playerNameInput").value = state.name;
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+// --- THREE.JS 3D WORLD ---
+let scene, camera, renderer, sunLight, ambientLight;
+let playerGroup, activeCar = null;
+let cars = [], police = [], bullets = [], weatherParticles = null;
+let keys = {}, joyVec = { x: 0, y: 0 }, touchFiring = false;
+let touchMode = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+let drugBagMeshes = [], robinMarker, homeMarker, trafficLights = [];
+let signalRed = false, lastSignalToggle = 0;
+
+function init3D() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x87ceeb);
+  scene.fog = new THREE.FogExp2(0x9ec5e8, 0.0045);
+
+  camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 600);
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  document.body.appendChild(renderer.domElement);
+
+  ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
+  scene.add(ambientLight);
+  sunLight = new THREE.DirectionalLight(0xfff4d6, 1.3);
+  sunLight.position.set(60, 90, 40);
+  sunLight.castShadow = true;
+  scene.add(sunLight);
+
+  // Ground + 3 Cities along Z axis: Gavn (-120..0), Mid-Tier (0..120), Galaxy City (120..260)
+  const groundMat = new THREE.MeshStandardMaterial({ color: 0x3b5e2b, roughness: 0.9 });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(320, 520), groundMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.z = 70;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  // Main Highway
+  const roadMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.7 });
+  const road = new THREE.Mesh(new THREE.BoxGeometry(16, 0.15, 420), roadMat);
+  road.position.set(0, 0.05, 70);
+  road.receiveShadow = true;
+  scene.add(road);
+
+  // City Buildings
+  const addBuildings = (zStart, zEnd, count, maxH, colorHex) => {
+    const bMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.75 });
+    for (let i = 0; i < count; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const w = 8 + (i % 4) * 2;
+      const h = 5 + ((i * 7) % maxH);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), bMat);
+      b.position.set(side * (16 + (i % 3) * 11), h / 2, zStart + (i / count) * (zEnd - zStart));
+      b.castShadow = true; b.receiveShadow = true;
+      scene.add(b);
+    }
+  };
+  addBuildings(-110, -10, 14, 7, 0x92400e);   // Small Town Gavn
+  addBuildings(10, 110, 16, 16, 0x475569);   // Mid-Tier City
+  addBuildings(130, 240, 24, 34, 0x1e293b);  // Galaxy City Skyscrapers
+
+  // Toll Border Gates at z = 0 and z = 120
+  [0, 120].forEach(z => {
+    const gateMat = new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0x431407 });
+    const arch = new THREE.Mesh(new THREE.BoxGeometry(18, 1.2, 2), gateMat);
+    arch.position.set(0, 5.5, z);
+    scene.add(arch);
+  });
+
+  // Galaxy City Traffic Signal at z = 155
+  const pole = new THREE.Mesh(new THREE.BoxGeometry(0.4, 6, 0.4), new THREE.MeshStandardMaterial({ color: 0x111827 }));
+  pole.position.set(9, 3, 155);
+  scene.add(pole);
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.8), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
+  lamp.position.set(9, 6, 155);
+  scene.add(lamp);
+  trafficLights.push({ z: 155, mesh: lamp });
+
+  // Player Home (Safehouse) in Small Town
+  homeMarker = new THREE.Mesh(new THREE.BoxGeometry(8, 5, 8), new THREE.MeshStandardMaterial({ color: 0x16a34a }));
+  homeMarker.position.set(-14, 2.5, -75);
+  scene.add(homeMarker);
+
+  // Robin Mafia HQ in Galaxy City
+  robinMarker = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 8, 12), new THREE.MeshStandardMaterial({ color: 0xa855f7, emissive: 0x3b0764 }));
+  robinMarker.position.set(16, 4, 215);
+  scene.add(robinMarker);
+
+  // Drug Bags in Small Town
+  [[-12, -45], [14, -60], [-14, -95]].forEach(([x, z]) => {
+    const bag = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 1.4), new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0x713f12 }));
+    bag.position.set(x, 0.9, z);
+    scene.add(bag);
+    drugBagMeshes.push(bag);
+  });
+
+  // Player Character
+  playerGroup = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 1.1, 4, 8), new THREE.MeshStandardMaterial({ color: 0x38bdf8 }));
+  body.position.y = 1.0; body.castShadow = true;
+  playerGroup.add(body);
+  playerGroup.position.set(0, 0, -65);
+  scene.add(playerGroup);
+
+  // Drivable Cars
+  const carSpecs = [
+    { x: 4, z: -55, col: 0xef4444 },
+    { x: -4, z: -30, col: 0x3b82f6 },
+    { x: 4, z: 35, col: 0xf59e0b },
+    { x: -4, z: 145, col: 0x10b981 }
+  ];
+  carSpecs.forEach(s => {
+    const g = new THREE.Group();
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 4.4), new THREE.MeshStandardMaterial({ color: s.col, metalness: 0.4, roughness: 0.35 }));
+    chassis.position.y = 0.7; chassis.castShadow = true;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.7, 2.2), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+    cabin.position.set(0, 1.4, -0.2);
+    g.add(chassis, cabin);
+    g.position.set(s.x, 0, s.z);
+    scene.add(g);
+    cars.push({ mesh: g, speed: 0 });
+  });
+
+  // Police Units
+  [[-6, -20], [6, 55], [-6, 175]].forEach(([x, z]) => {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.2, 4.4), new THREE.MeshStandardMaterial({ color: 0x1d4ed8 }));
+    p.position.set(x, 0.65, z);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.25, 0.4), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+    bar.position.y = 0.8;
+    p.add(bar);
+    scene.add(p);
+    police.push({ mesh: p });
+  });
+
+  // Weather particles
+  const pCount = 900;
+  const pGeo = new THREE.BufferGeometry();
+  const pPos = new Float32Array(pCount * 3);
+  for (let i = 0; i < pCount; i++) {
+    pPos[i*3] = (Math.random() - 0.5) * 90;
+    pPos[i*3+1] = Math.random() * 40;
+    pPos[i*3+2] = (Math.random() - 0.5) * 90;
+  }
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+  weatherParticles = new THREE.Points(pGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.35, transparent: true, opacity: 0 }));
+  scene.add(weatherParticles);
+
+  setWeather(state.weather);
+  window.addEventListener("resize", () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+  window.addEventListener("keydown", e => {
+    keys[e.code] = true;
+    if (e.code === "KeyE") interactCar();
+    if (e.code === "KeyQ") switchWeapon();
+    if (e.code === "KeyM") openShop();
+    if (e.code === "Space") shoot();
+  });
+  window.addEventListener("keyup", e => { keys[e.code] = false; });
+  setupTouchJoystick();
+  animate();
+}
+
+function setupTouchJoystick() {
+  const base = document.getElementById("joyBase");
+  const knob = document.getElementById("joyKnob");
+  const updateJoy = (t) => {
+    const r = base.getBoundingClientRect();
+    let dx = (t.clientX - (r.left + r.width/2)) / 36;
+    let dy = (t.clientY - (r.top + r.height/2)) / 36;
+    const len = Math.hypot(dx, dy);
+    if (len > 1) { dx /= len; dy /= len; }
+    joyVec.x = dx; joyVec.y = -dy;
+    knob.style.left = (36 + dx * 30) + "px";
+    knob.style.top = (36 + dy * 30) + "px";
+  };
+  base.addEventListener("touchstart", e => { e.preventDefault(); updateJoy(e.touches[0]); });
+  base.addEventListener("touchmove", e => { e.preventDefault(); updateJoy(e.touches[0]); });
+  base.addEventListener("touchend", () => { joyVec = { x: 0, y: 0 }; knob.style.left = "36px"; knob.style.top = "36px"; });
+}
+function touchShoot(v) { touchFiring = v; if (v) shoot(); }
+function toggleTouchMode() {
+  touchMode = !touchMode;
+  document.getElementById("touchControls").style.display = touchMode ? "block" : "none";
+  showToast(touchMode ? "Mobile Touch Controls ON" : "PC Keyboard Controls ON");
+}
+
+function startGame() {
+  const input = document.getElementById("playerNameInput").value.trim().slice(0, 10);
+  if (input) state.name = input.toUpperCase();
+  saveState();
+  document.getElementById("loginOverlay").style.display = "none";
+  document.getElementById("hud").style.display = "block";
+  if (touchMode) document.getElementById("touchControls").style.display = "block";
+  init3D();
+  updateHUD();
+  showToast("Welcome " + state.name + "! Buy a Phone first.");
+}
+
+function setWeather(w) {
+  state.weather = w; saveState();
+  if (!scene) return;
+  if (w === "summer") {
+    scene.background.setHex(0x87ceeb); scene.fog.color.setHex(0xaed9f5); scene.fog.density = 0.0035;
+    sunLight.color.setHex(0xfff4d6); sunLight.intensity = 1.4;
+    weatherParticles.material.opacity = 0;
+  } else if (w === "winter") {
+    scene.background.setHex(0xcbd5e1); scene.fog.color.setHex(0xe2e8f0); scene.fog.density = 0.009;
+    sunLight.color.setHex(0xdbeafe); sunLight.intensity = 0.9;
+    weatherParticles.material.color.setHex(0xffffff); weatherParticles.material.size = 0.45; weatherParticles.material.opacity = 0.85;
+  } else {
+    scene.background.setHex(0x1e293b); scene.fog.color.setHex(0x334155); scene.fog.density = 0.012;
+    sunLight.color.setHex(0x94a3b8); sunLight.intensity = 0.65;
+    weatherParticles.material.color.setHex(0x93c5fd); weatherParticles.material.size = 0.25; weatherParticles.material.opacity = 0.9;
+  }
+  showToast("Weather: " + w.toUpperCase());
+}
+
+function interactCar() {
+  if (!playerGroup) return;
+  if (state.inCar && activeCar) {
+    state.inCar = false;
+    playerGroup.visible = true;
+    playerGroup.position.copy(activeCar.mesh.position).add(new THREE.Vector3(2.4, 0, 0));
+    activeCar = null;
+    showToast("Exited Vehicle");
+    return;
+  }
+  let nearest = null, best = 5.5;
+  cars.forEach(c => {
+    const d = c.mesh.position.distanceTo(playerGroup.position);
+    if (d < best) { best = d; nearest = c; }
+  });
+  if (nearest) {
+    activeCar = nearest; state.inCar = true; playerGroup.visible = false;
+    showToast("Car Stolen! Drive with WASD / Joystick");
+  } else showToast("No car nearby");
+}
+
+function switchWeapon() {
+  state.currentWeaponIdx = (state.currentWeaponIdx + 1) % state.weapons.length;
+  updateHUD();
+}
+
+function shoot() {
+  if (!playerGroup || Date.now() < state.jailedUntil) return;
+  const origin = (state.inCar && activeCar) ? activeCar.mesh.position : playerGroup.position;
+  const dir = new THREE.Vector3(0, 0, 1).applyQuaternion((state.inCar && activeCar ? activeCar.mesh : playerGroup).quaternion);
+  const wName = state.weapons[state.currentWeaponIdx];
+  const col = wName === "Rocket Launcher" ? 0xf97316 : (wName === "Grenade" ? 0x22c55e : 0xfacc15);
+  const b = new THREE.Mesh(new THREE.SphereGeometry(wName === "Rocket Launcher" ? 0.45 : 0.2), new THREE.MeshBasicMaterial({ color: col }));
+  b.position.copy(origin).add(new THREE.Vector3(0, 1.2, 0));
+  scene.add(b);
+  bullets.push({ mesh: b, vel: dir.multiplyScalar(1.8), life: 60, explosive: wName === "Rocket Launcher" || wName === "Grenade" });
+  if (state.wanted < 5 && Math.random() < 0.35) { state.wanted++; updateHUD(); }
+}
+
+function interactContext() {
+  if (!playerGroup) return;
+  const pos = (state.inCar && activeCar) ? activeCar.mesh.position : playerGroup.position;
+  if (pos.distanceTo(homeMarker.position) < 9) {
+    state.wanted = Math.max(0, state.wanted - 1);
+    saveState(); updateHUD();
+    showToast("Safehouse: Rested, Saved & Heat Reduced!");
+    return;
+  }
+  if (pos.distanceTo(robinMarker.position) < 9) {
+    if (state.bagsCollected > 0) {
+      const pay = state.bagsCollected * 25000;
+      state.cash += pay; state.bagsDelivered += state.bagsCollected; state.bagsCollected = 0;
+      saveState(); updateHUD();
+      showToast("Robin Paid $" + pay.toLocaleString() + "!");
+    } else showToast("Robin: Bring drug bags from Small Town!");
+    return;
+  }
+  openShop();
+}
+
+function openShop() {
+  const m = document.getElementById("modal");
+  const c = document.getElementById("modalContent");
+  let html = "";
+  if (!state.hasPhone) {
+    html += `<div class="shop-row"><span>Buy Mobile Phone</span><button class="btn btn-green" onclick="buyPhone()">$400</button></div>`;
+  } else if (!state.phoneNumber) {
+    html += `<div class="shop-row"><input id="phoneNumIn" type="text" maxlength="6" placeholder="6-digit number" style="margin:0;width:150px;"/><button class="btn btn-primary" style="width:auto;" onclick="setPhoneNum()">Create Number</button></div>`;
+  } else if (!state.hasPassport) {
+    html += `<div class="shop-row"><span>Passport (Unlock Borders)</span><button class="btn btn-green" onclick="buyPassport()">$1,500</button></div>`;
+  }
+  [
+    { name: "Machine Gun", price: 1200 },
+    { name: "Rocket Launcher", price: 4500 },
+    { name: "Grenade", price: 600 }
+  ].forEach(w => {
+    const owned = state.weapons.includes(w.name);
+    html += `<div class="shop-row"><span>${w.name}</span><button class="btn ${owned ? 'btn-slate' : 'btn-amber'}" ${owned ? 'disabled' : ''} onclick="buyWeapon('${w.name}', ${w.price})">${owned ? 'Owned' : '$'+w.price}</button></div>`;
+  });
+  html += `<div class="shop-row"><span>5-Star Border VPN</span><button class="btn btn-primary" style="width:auto;" onclick="buyVpn()">$300</button></div>`;
+  if (state.wanted > 0 && state.city === "Small Town (Gavn)") {
+    html += `<div class="shop-row"><span>Bribe Gavn Police</span><button class="btn btn-red" onclick="bribePolice()">$500</button></div>`;
+  }
+  c.innerHTML = html;
+  m.classList.add("open");
+}
+function closeModal() { document.getElementById("modal").classList.remove("open"); }
+function buyPhone() { if (state.cash >= 400) { state.cash -= 400; state.hasPhone = true; saveState(); updateHUD(); openShop(); } else showToast("Need $400!"); }
+function setPhoneNum() {
+  const v = document.getElementById("phoneNumIn").value.trim();
+  if (!/^\d{6}$/.test(v)) return showToast("Enter exact 6 digits!");
+  state.phoneNumber = v; saveState(); updateHUD(); openShop(); showToast("Phone #" + v + " created!");
+}
+function buyPassport() { if (state.cash >= 1500) { state.cash -= 1500; state.hasPassport = true; saveState(); updateHUD(); openShop(); showToast("Passport Issued!"); } else showToast("Need $1,500!"); }
+function buyWeapon(n, p) { if (state.cash >= p) { state.cash -= p; state.weapons.push(n); saveState(); updateHUD(); openShop(); showToast(n + " Unlocked!"); } else showToast("Not enough cash!"); }
+function buyVpn() { if (state.cash >= 300) { state.cash -= 300; state.hasVpn = true; saveState(); updateHUD(); closeModal(); showToast("VPN Active: Location Hidden!"); } else showToast("Need $300!"); }
+function bribePolice() { if (state.cash >= 500) { state.cash -= 500; state.wanted = 0; saveState(); updateHUD(); closeModal(); showToast("Police Bribed!"); } }
+
+function updateHUD() {
+  document.getElementById("hudName").textContent = state.name;
+  document.getElementById("hudCash").textContent = "$" + state.cash.toLocaleString();
+  document.getElementById("hudCity").textContent = state.city;
+  document.getElementById("hudStars").textContent = "★".repeat(state.wanted) + "☆".repeat(5 - state.wanted);
+  const bp = document.getElementById("badgePhone");
+  bp.textContent = state.phoneNumber ? "#" + state.phoneNumber : (state.hasPhone ? "Create #" : "No Phone");
+  bp.className = "badge " + (state.phoneNumber ? "ok" : "warn");
+  const bpass = document.getElementById("badgePass");
+  bpass.textContent = state.hasPassport ? "Passport OK" : "No Passport";
+  bpass.className = "badge " + (state.hasPassport ? "ok" : "warn");
+  const bvpn = document.getElementById("badgeVpn");
+  bvpn.textContent = state.hasVpn ? "VPN ON" : "VPN Off";
+  bvpn.className = "badge " + (state.hasVpn ? "ok" : "");
+  document.getElementById("hudWeapon").textContent = state.weapons[state.currentWeaponIdx];
+}
+
+let prevZ = -65;
+function animate() {
+  requestAnimationFrame(animate);
+  const now = performance.now();
+
+  // Traffic signal cycle
+  if (now - lastSignalToggle > 5000) {
+    lastSignalToggle = now;
+    signalRed = !signalRed;
+    trafficLights.forEach(t => t.mesh.material.color.setHex(signalRed ? 0xef4444 : 0x22c55e));
+  }
+
+  // Movement
+  const target = (state.inCar && activeCar) ? activeCar.mesh : playerGroup;
+  let mx = (keys["KeyD"] || keys["ArrowRight"] ? 1 : 0) - (keys["KeyA"] || keys["ArrowLeft"] ? 1 : 0) + joyVec.x;
+  let mz = (keys["KeyW"] || keys["ArrowUp"] ? 1 : 0) - (keys["KeyS"] || keys["ArrowDown"] ? 1 : 0) + joyVec.y;
+  const grip = state.weather === "winter" ? 0.55 : (state.weather === "monsoon" ? 0.72 : 1.0);
+  const spd = state.inCar ? 0.55 * grip : 0.22;
+
+  if (Date.now() >= state.jailedUntil && (Math.abs(mx) > 0.05 || Math.abs(mz) > 0.05)) {
+    target.rotation.y -= mx * 0.055;
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(target.quaternion);
+    target.position.addScaledVector(fwd, mz * spd);
+    if (state.inCar) target.position.y = Math.sin(now * 0.02) * 0.04;
+  }
+
+  // Clamp & Border Passport / Toll Check
+  target.position.x = THREE.MathUtils.clamp(target.position.x, -65, 65);
+  target.position.z = THREE.MathUtils.clamp(target.position.z, -115, 245);
+
+  if ((prevZ < 0 && target.position.z >= 0) || (prevZ < 120 && target.position.z >= 120)) {
+    if (!state.hasPassport) {
+      target.position.z = prevZ;
+      showToast("BLOCKED! Passport required to cross border.");
+    } else if (state.wanted >= 5 && !state.hasVpn) {
+      target.position.z = prevZ;
+      showToast("5-STAR ALERT! Buy $300 VPN in Shop to cross safely!");
+    } else {
+      const toll = 50;
+      state.cash = Math.max(0, state.cash - toll);
+      if (state.hasVpn) { state.hasVpn = false; state.wanted = 0; showToast("VPN Escape Success! Entered safely (VPN off)."); }
+      else showToast("Toll Tax -$50 deducted");
+      saveState(); updateHUD();
+    }
+  }
+  prevZ = target.position.z;
+
+  // City detection
+  const newCity = target.position.z < 0 ? "Small Town (Gavn)" : (target.position.z < 120 ? "Mid-Tier City" : "Galaxy City");
+  if (newCity !== state.city) { state.city = newCity; updateHUD(); }
+
+  // Drug bag pickup
+  drugBagMeshes.forEach(b => {
+    if (b.visible && b.position.distanceTo(target.position) < 3.2) {
+      b.visible = false; state.bagsCollected++;
+      showToast("Drug Bag Collected (" + state.bagsCollected + ")! Deliver to Robin in Galaxy City.");
+    }
+  });
+
+  // Bullets
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i];
+    b.mesh.position.add(b.vel);
+    b.life--;
+    if (b.life <= 0) { scene.remove(b.mesh); bullets.splice(i, 1); }
+  }
+
+  // Police chase
+  police.forEach(p => {
+    if (state.wanted > 0 && !state.hasVpn) {
+      const d = target.position.distanceTo(p.mesh.position);
+      if (d < 85 && d > 3.2) {
+        const dir = target.position.clone().sub(p.mesh.position).normalize();
+        p.mesh.position.addScaledVector(dir, 0.14 + state.wanted * 0.02);
+      } else if (d <= 3.2) {
+        if (state.bagsCollected > 0 && state.cash >= 50000) {
+          state.cash -= 50000; state.wanted = 0; target.position.set(16, 0, 210);
+          showToast("Robin Helicopter Rescue! -$50,000");
+        } else if (state.city === "Galaxy City") {
+          state.jailedUntil = Date.now() + 5000; state.wanted = 0;
+          showToast("BUSTED! Galaxy City Jail (5s)");
+        } else {
+          state.cash = Math.max(0, state.cash - 300); state.wanted = 0;
+          showToast("Gavn Police Bribed (-$300)");
+        }
+        saveState(); updateHUD();
+      }
+    }
+  });
+
+  // Weather particle fall
+  if (weatherParticles.material.opacity > 0) {
+    const arr = weatherParticles.geometry.attributes.position.array;
+    const fallSpd = state.weather === "monsoon" ? 0.9 : 0.25;
+    for (let i = 0; i < arr.length; i += 3) {
+      arr[i+1] -= fallSpd;
+      if (arr[i+1] < 0) {
+        arr[i] = target.position.x + (Math.random() - 0.5) * 90;
+        arr[i+1] = 35;
+        arr[i+2] = target.position.z + (Math.random() - 0.5) * 90;
+      }
+    }
+    weatherParticles.geometry.attributes.position.needsUpdate = true;
+  }
+
+  // Camera follow
+  const camOffset = new THREE.Vector3(0, state.inCar ? 6.5 : 4.5, state.inCar ? -12 : -8).applyQuaternion(target.quaternion);
+  camera.position.lerp(target.position.clone().add(camOffset), 0.12);
+  camera.lookAt(target.position.clone().add(new THREE.Vector3(0, 1.4, 0)));
+
+  // Minimap draw
+  const ctx = document.getElementById("minimapCanvas").getContext("2d");
+  ctx.fillStyle = "#0b1120"; ctx.fillRect(0, 0, 136, 136);
+  const mapX = x => 68 + (x - target.position.x) * 0.9;
+  const mapY = z => 68 - (z - target.position.z) * 0.55;
+  ctx.fillStyle = "#334155"; ctx.fillRect(mapX(-8), 0, 14, 136);
+  ctx.fillStyle = "#16a34a"; ctx.fillRect(mapX(homeMarker.position.x)-3, mapY(homeMarker.position.z)-3, 6, 6);
+  ctx.fillStyle = "#a855f7"; ctx.fillRect(mapX(robinMarker.position.x)-4, mapY(robinMarker.position.z)-4, 8, 8);
+  ctx.fillStyle = "#3b82f6"; police.forEach(p => ctx.fillRect(mapX(p.mesh.position.x)-2, mapY(p.mesh.position.z)-2, 5, 5));
+  ctx.fillStyle = "#facc15"; cars.forEach(c => ctx.fillRect(mapX(c.mesh.position.x)-2, mapY(c.mesh.position.z)-2, 4, 4));
+  ctx.fillStyle = "#38bdf8"; ctx.beginPath(); ctx.arc(68, 68, 4, 0, Math.PI*2); ctx.fill();
+
+  renderer.render(scene, camera);
+}
+</script>
+</body>
+</html>
