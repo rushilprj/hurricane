@@ -2,6 +2,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Hurricane.Audio;
+using Hurricane.Combat;
 using Hurricane.Core;
 using Hurricane.Graphics;
 using Hurricane.Missions;
@@ -24,9 +26,10 @@ namespace Hurricane.Editor
 {
     /// <summary>
     /// 1-click Unity Editor generator & validator for the complete Hurricane 3D World,
-    /// 3 City Regions, Toll Border Gates, Traffic Signals, Vehicles, Police AI,
+    /// 3 City Regions, Road Network, 3 Safehouses, Toll Border Gates, Traffic Signals,
+    /// Multi-Part Cars + Traffic AI, Police AI, NPC Pedestrians, 3D Player + WeaponVisuals,
     /// Terrain + Procedural PBR + HDRI Sky + Post-Processing + Volumetrics + Weather + VFX,
-    /// Managers, Runtime Bridge, and Mobile + PC HUD.
+    /// Procedural Audio, Minimap & World Map, Managers, Runtime Bridge, and Mobile + PC HUD.
     /// </summary>
     public static class HurricaneSceneBuilder
     {
@@ -38,6 +41,14 @@ namespace Hurricane.Editor
         private const string PlayerCamRootName = "--- HURRICANE_PLAYER_AND_CAMERA ---";
         private const string HudRootName = "HurricaneHUDRoot";
         private const string StandaloneCanvasName = "HurricaneHUDCanvas";
+
+        private enum VehicleVisualStyle
+        {
+            Sedan,
+            SportsCar,
+            PoliceCruiser,
+            MafiaSUV
+        }
 
         [MenuItem("Hurricane/Build Complete 3D World & HUD")]
         public static void BuildCompleteWorldAndHUD()
@@ -85,6 +96,9 @@ namespace Hurricane.Editor
             var volumetricLighting = CreateChildWithComponent<VolumetricLightingController>(managersRoot, "VolumetricLightingController");
             var particleManager = CreateChildWithComponent<ParticleSimulationManager>(managersRoot, "ParticleSimulationManager");
             var terrainDeformation = CreateChildWithComponent<TerrainDeformationSystem>(managersRoot, "TerrainDeformationSystem");
+            var safehouseManager = CreateChildWithComponent<SafehouseManager>(managersRoot, "SafehouseManager");
+            var audioManager = CreateChildWithComponent<ProceduralAudioManager>(managersRoot, "ProceduralAudioManager");
+            var minimapAndWorldMap = CreateChildWithComponent<MinimapAndWorldMap>(managersRoot, "MinimapAndWorldMap");
 
             var bridge = CreateChildWithComponent<HurricaneGameBridge>(managersRoot, "HurricaneGameBridge");
 
@@ -98,7 +112,7 @@ namespace Hurricane.Editor
             volumetricLighting.EnsureResources();
             volumetricLighting.CreateSunShafts(5, 42f);
 
-            // 2. Create 3D World (Terrain, Small Town Gavn, Mid-Tier City, Galaxy City, Roads, Gates, Signals, Vehicles, Police)
+            // 2. Create 3D World (Terrain, Roads, 3 Cities, 3 Safehouses, Landmarks, Gates, Signals, Cars+TrafficAI, Police, NPCs)
             GameObject worldRoot = new GameObject(WorldRootName);
             BuildWorldGeometryAndSystems(
                 worldRoot,
@@ -117,18 +131,21 @@ namespace Hurricane.Editor
 
             SetSerializedObjectRef(terrainDeformation, "targetTerrain", worldTerrain);
 
-            // 3. Create Player & ThirdPersonCamera
+            // 3. Create 3D Player (Adam Ch08_nonPBR + WeaponVisuals) & ThirdPersonCamera
             GameObject playerCamRoot = new GameObject(PlayerCamRootName);
             PlayerController playerController = BuildPlayer(playerCamRoot);
             ThirdPersonCamera thirdPersonCam = BuildOrConfigureCamera(playerCamRoot, playerController.transform);
 
-            // 4. Create Full Mobile + PC HUD + Popups + Weather Controls
+            // 4. Create Full Mobile + PC HUD + Popups + Weather + Safehouse + Map Controls
             BuildCompleteHUD(
                 phonePassportSystem,
                 shopController,
                 playerController,
                 thirdPersonCam,
                 weatherSystem,
+                safehouseManager,
+                minimapAndWorldMap,
+                audioManager,
                 out MobileTouchHUD mobileTouchHud,
                 out HurricaneHUDController hudController);
 
@@ -170,22 +187,24 @@ namespace Hurricane.Editor
             SetSerializedObjectRef(bridge, "volumetricLighting", volumetricLighting);
             SetSerializedObjectRef(bridge, "particleManager", particleManager);
             SetSerializedObjectRef(bridge, "terrainDeformation", terrainDeformation);
+            SetSerializedObjectRef(bridge, "safehouseManager", safehouseManager);
+            SetSerializedObjectRef(bridge, "audioManager", audioManager);
+            SetSerializedObjectRef(bridge, "minimapAndWorldMap", minimapAndWorldMap);
 
             EditorSceneManager.MarkSceneDirty(activeScene);
             EditorSceneManager.SaveScene(activeScene);
             AssetDatabase.SaveAssets();
 
-            Debug.Log("[HurricaneSceneBuilder] Complete 3D World, Terrain, PBR, Sky, Volumetrics, Post-Processing, Weather, VFX, 3 City Regions, Vehicles, Police, Missions, Bridge, and Mobile+PC HUD built and saved!");
+            Debug.Log("[HurricaneSceneBuilder] Complete 3D World, Road Network, 3 Safehouses, Multi-Part Cars + TrafficAI, NPCs, Adam 3D Player + WeaponVisuals, Terrain, PBR, Sky, Volumetrics, Post-Processing, Weather, VFX, Audio, Minimap, Bridge, and Mobile+PC HUD built and saved!");
             EditorUtility.DisplayDialog(
                 "Hurricane Builder",
                 "Complete 3D World & HUD built and saved!\n\n" +
-                "• Deformable Terrain + Procedural PBR Materials + HDRI Sky\n" +
-                "• URP Post-Processing + Volumetric Beams + Dynamic Weather (Summer/Winter/Monsoon)\n" +
-                "• Small Town (Gavn) + Drug Bags + Shop/Phone Booth\n" +
-                "• Mid-Tier City + 4 Single-Lane Toll Border Gates\n" +
-                "• Galaxy City (London Type) + Traffic Signals + Jail + Robin HQ\n" +
-                "• Drivable Cars, Police AI, Player + ThirdPersonCamera\n" +
-                "• Mobile + PC HUD, Weather Switcher, Shop, Phone/Passport, Bribe, Jail, VPN & Robin Rescue",
+                "• 3D Adam Player + Procedural 3D WeaponVisuals\n" +
+                "• Full Road Network (Sidewalks, Curbs, Lane Lines, Crosswalks, Guardrails)\n" +
+                "• 3 Buyable Safehouses (Small Town Starter, Mid-Tier Apt, Galaxy Villa)\n" +
+                "• Multi-Part Cars (Sedan, Sports, Police Cruiser, Mafia SUV) + TrafficAI + NPCs\n" +
+                "• Deformable Terrain + PBR + HDRI Sky + Volumetrics + Weather + Audio + Minimap\n" +
+                "• Mobile + PC HUD, Map, Safehouse, Weather, Shop, Phone/Passport, Jail & Robin",
                 "Awesome!");
         }
 
@@ -215,9 +234,16 @@ namespace Hurricane.Editor
             if (UnityEngine.Object.FindFirstObjectByType<ParticleSimulationManager>() == null) issues.Add("Missing ParticleSimulationManager");
             if (UnityEngine.Object.FindFirstObjectByType<TerrainDeformationSystem>() == null) issues.Add("Missing TerrainDeformationSystem");
             if (UnityEngine.Object.FindFirstObjectByType<Terrain>() == null) issues.Add("Missing Unity Terrain for TerrainDeformationSystem");
+            if (UnityEngine.Object.FindFirstObjectByType<SafehouseManager>() == null) issues.Add("Missing SafehouseManager");
+            if (UnityEngine.Object.FindFirstObjectByType<ProceduralAudioManager>() == null) issues.Add("Missing ProceduralAudioManager");
+            if (UnityEngine.Object.FindFirstObjectByType<MinimapAndWorldMap>() == null) issues.Add("Missing MinimapAndWorldMap");
+            if (UnityEngine.Object.FindFirstObjectByType<WeaponVisuals>() == null) issues.Add("Missing WeaponVisuals on Player");
 
             var regions = UnityEngine.Object.FindObjectsByType<CityRegion>(FindObjectsSortMode.None);
             if (regions.Length < 3) issues.Add($"Expected 3 CityRegion volumes, found {regions.Length}");
+
+            var safehouses = UnityEngine.Object.FindObjectsByType<SafehouseProperty>(FindObjectsSortMode.None);
+            if (safehouses.Length < 3) issues.Add($"Expected 3 SafehouseProperty homes, found {safehouses.Length}");
 
             var gates = UnityEngine.Object.FindObjectsByType<TollBorderGate>(FindObjectsSortMode.None);
             if (gates.Length < 2) issues.Add($"Expected at least 2 TollBorderGates, found {gates.Length}");
@@ -227,6 +253,12 @@ namespace Hurricane.Editor
 
             var vehicles = UnityEngine.Object.FindObjectsByType<VehicleController>(FindObjectsSortMode.None);
             if (vehicles.Length < 1) issues.Add("Missing VehicleController cars");
+
+            var trafficAi = UnityEngine.Object.FindObjectsByType<TrafficVehicleAI>(FindObjectsSortMode.None);
+            if (trafficAi.Length < 1) issues.Add("Missing TrafficVehicleAI NPC drivers");
+
+            var peds = UnityEngine.Object.FindObjectsByType<NPCPedestrian>(FindObjectsSortMode.None);
+            if (peds.Length < 1) issues.Add("Missing NPCPedestrian sidewalk NPCs");
 
             var police = UnityEngine.Object.FindObjectsByType<PoliceAI>(FindObjectsSortMode.None);
             if (police.Length < 1) issues.Add("Missing PoliceAI units");
@@ -273,16 +305,23 @@ namespace Hurricane.Editor
             Material matDrugBag = GetOrCreateMaterial("Mat_DrugBag", new Color(0.15f, 0.85f, 0.3f));
             Material matRobinHQ = GetOrCreateMaterial("Mat_RobinHQ", new Color(0.65f, 0.12f, 0.75f));
             Material matJail = proceduralPbr.GetMaterial(ProceduralMaterialType.Concrete) ?? GetOrCreateMaterial("Mat_GalaxyJail", new Color(0.35f, 0.35f, 0.4f));
-            Material matCarParked = GetOrCreateMaterial("Mat_CarBlue", new Color(0.15f, 0.45f, 0.85f));
-            Material matCarNpc = GetOrCreateMaterial("Mat_CarYellow", new Color(0.9f, 0.72f, 0.15f));
+            Material matCarSedan = GetOrCreateMaterial("Mat_CarBlue", new Color(0.15f, 0.45f, 0.85f));
+            Material matCarSports = GetOrCreateMaterial("Mat_CarRed", new Color(0.85f, 0.18f, 0.18f));
+            Material matCarTaxi = GetOrCreateMaterial("Mat_CarYellow", new Color(0.9f, 0.72f, 0.15f));
+            Material matCarMafia = GetOrCreateMaterial("Mat_CarBlack", new Color(0.12f, 0.12f, 0.15f));
             Material matPolice = GetOrCreateMaterial("Mat_PoliceUnit", new Color(0.1f, 0.2f, 0.6f));
             Material matShopBooth = GetOrCreateMaterial("Mat_ShopBooth", new Color(0.12f, 0.68f, 0.65f));
+            Material matSidewalk = GetOrCreateMaterial("Mat_Sidewalk", new Color(0.62f, 0.62f, 0.64f));
+            Material matLaneLine = GetOrCreateMaterial("Mat_LaneLine", new Color(0.95f, 0.92f, 0.75f));
+            Material matGuardrail = GetOrCreateMaterial("Mat_Guardrail", new Color(0.7f, 0.72f, 0.75f));
+            Material matRoof = GetOrCreateMaterial("Mat_HouseRoof", new Color(0.45f, 0.2f, 0.16f));
+            Material matWindowGlow = GetOrCreateEmissiveMaterial("Mat_WindowGlow", new Color(1f, 0.88f, 0.55f), 1.8f);
 
             // 0. Real Deformable Unity Terrain beneath the entire 3-region world
             worldTerrain = CreateDeformableWorldTerrain(worldRoot.transform, proceduralPbr);
 
-            // Continuous Main Highway connecting all 3 regions (Z = -80 to Z = 530)
-            CreateBox("MainHighway", worldRoot.transform, new Vector3(0f, 0.02f, 225f), new Vector3(14f, 0.1f, 620f), matRoad);
+            // Continuous Main Highway connecting all 3 regions (Z = -80 to Z = 530) + Sidewalks, Lane Lines & Guardrails
+            CreateRoadSegmentWithMarkings("MainHighway", worldRoot.transform, new Vector3(0f, 0.02f, 225f), 14f, 620f, isNorthSouth: true, matRoad, matSidewalk, matLaneLine, matGuardrail);
 
             // =========================================================================
             // 1. SMALL TOWN (GAVN) - Low Threat (Z: -80 to 80)
@@ -292,11 +331,27 @@ namespace Hurricane.Editor
             CreateBox("Ground_SmallTown", smallTownObj.transform, new Vector3(0f, -0.52f, 0f), new Vector3(160f, 1f, 160f), matDirt);
             CityRegion smallRegion = CreateCityRegionVolume(smallTownObj, CityId.SmallTown, new Vector3(0f, 15f, 0f), new Vector3(160f, 35f, 160f));
 
-            // Small Town Buildings
+            // Small Town Buildings & Landmarks (Market + Gas Station)
             CreateBox("Gavn_House_1", smallTownObj.transform, new Vector3(-22f, 3f, -20f), new Vector3(12f, 6f, 10f), matTownBuilding);
             CreateBox("Gavn_House_2", smallTownObj.transform, new Vector3(24f, 3.5f, -15f), new Vector3(14f, 7f, 12f), matTownBuilding);
             CreateBox("Gavn_Warehouse", smallTownObj.transform, new Vector3(-26f, 4f, 25f), new Vector3(16f, 8f, 14f), matTownBuilding);
             CreateBox("Gavn_ShopAndPhoneBooth", smallTownObj.transform, new Vector3(16f, 2.5f, 10f), new Vector3(8f, 5f, 8f), matShopBooth);
+            CreateBox("Gavn_Market_GasStation", smallTownObj.transform, new Vector3(24f, 2.5f, 50f), new Vector3(14f, 5f, 10f), matShopBooth);
+            CreateBox("Gavn_GasCanopy", smallTownObj.transform, new Vector3(15f, 4.2f, 50f), new Vector3(8f, 0.5f, 10f), matBarrier);
+
+            // Starter Safehouse in Small Town (Owned by default)
+            CreateDetailedSafehouse(
+                "Safehouse_SmallTown_Starter",
+                smallTownObj.transform,
+                new Vector3(-24f, 0f, -42f),
+                "gavn_starter_home",
+                "Gavn Starter Home",
+                CityId.SmallTown,
+                purchasePrice: 0,
+                isStarterHome: true,
+                matTownBuilding,
+                matRoof,
+                matWindowGlow);
 
             // Drug Bag Pickup Points (3)
             drugBagPoints = new Transform[3];
@@ -312,10 +367,15 @@ namespace Hurricane.Editor
                 drugBagPoints[i] = bag.transform;
             }
 
-            // Vehicles & Police in Small Town
-            CreateDrivableCar("Car_SmallTown_Parked_1", smallTownObj.transform, new Vector3(-9f, 0.8f, -4f), Quaternion.identity, matCarParked, false, volumetricLighting);
-            CreateDrivableCar("Car_SmallTown_Parked_2", smallTownObj.transform, new Vector3(10f, 0.8f, 24f), Quaternion.Euler(0, 180, 0), matCarNpc, true, volumetricLighting);
+            // Multi-part Vehicles, Traffic AI & Police in Small Town
+            CreateDrivableCar("Car_SmallTown_Sedan", smallTownObj.transform, new Vector3(-9f, 0.8f, -4f), Quaternion.identity, matCarSedan, false, VehicleVisualStyle.Sedan, volumetricLighting);
+            CreateDrivableCar("Car_SmallTown_NPC_Taxi", smallTownObj.transform, new Vector3(3.5f, 0.8f, 24f), Quaternion.identity, matCarTaxi, true, VehicleVisualStyle.Sedan, volumetricLighting,
+                new List<Vector3> { new Vector3(3.5f, 0.8f, -50f), new Vector3(3.5f, 0.8f, 65f), new Vector3(-3.5f, 0.8f, 65f), new Vector3(-3.5f, 0.8f, -50f) });
             CreatePoliceUnit("Police_SmallTown_1", smallTownObj.transform, new Vector3(14f, 1f, 40f), matPolice);
+
+            // Sidewalk NPC Pedestrians in Small Town
+            CreatePedestrian("Ped_Gavn_1", smallTownObj.transform, new Vector3(-9.5f, 1f, -20f), new List<Vector3> { new Vector3(-9.5f, 1f, -35f), new Vector3(-9.5f, 1f, 35f) });
+            CreatePedestrian("Ped_Gavn_2", smallTownObj.transform, new Vector3(9.5f, 1f, 5f), new List<Vector3> { new Vector3(9.5f, 1f, -25f), new Vector3(9.5f, 1f, 45f) });
 
             // =========================================================================
             // 2. MID-TIER CITY - Medium Threat (Z: 100 to 300)
@@ -325,20 +385,40 @@ namespace Hurricane.Editor
             CreateBox("Ground_MidTier", midCityObj.transform, new Vector3(0f, -0.52f, 200f), new Vector3(180f, 1f, 200f), matMidGround);
             CityRegion midRegion = CreateCityRegionVolume(midCityObj, CityId.MidTierCity, new Vector3(0f, 15f, 200f), new Vector3(180f, 35f, 200f));
 
-            // Mid-Tier Buildings & Cross Street
-            CreateBox("MidCity_CrossRoad", midCityObj.transform, new Vector3(0f, 0.03f, 200f), new Vector3(140f, 0.1f, 12f), matRoad);
+            // Mid-Tier Cross Street + Crosswalks + Checkpoint Plaza
+            CreateRoadSegmentWithMarkings("MidCity_CrossRoad", midCityObj.transform, new Vector3(0f, 0.03f, 200f), 12f, 140f, isNorthSouth: false, matRoad, matSidewalk, matLaneLine, null);
+            CreateCrosswalk("MidCity_Crosswalk_N", midCityObj.transform, new Vector3(0f, 0.05f, 208f), 12f, matLaneLine);
+            CreateBox("MidCity_CheckpointPlaza", midCityObj.transform, new Vector3(-16f, 0.1f, 120f), new Vector3(18f, 0.2f, 18f), matSidewalk);
             CreateBox("MidCity_Plaza_1", midCityObj.transform, new Vector3(-28f, 8f, 165f), new Vector3(20f, 16f, 18f), matMidBuilding);
             CreateBox("MidCity_Plaza_2", midCityObj.transform, new Vector3(30f, 10f, 175f), new Vector3(22f, 20f, 20f), matMidBuilding);
             CreateBox("MidCity_Office_3", midCityObj.transform, new Vector3(-32f, 9f, 235f), new Vector3(18f, 18f, 22f), matMidBuilding);
             CreateBox("MidCity_Office_4", midCityObj.transform, new Vector3(28f, 7f, 240f), new Vector3(20f, 14f, 18f), matMidBuilding);
 
+            // Mid-Tier Safehouse Apartment ($15,000)
+            CreateDetailedSafehouse(
+                "Safehouse_MidCity_Apartment",
+                midCityObj.transform,
+                new Vector3(28f, 0f, 140f),
+                "midcity_apartment",
+                "Mid-Tier Loft Apartment",
+                CityId.MidTierCity,
+                purchasePrice: 15000,
+                isStarterHome: false,
+                matMidBuilding,
+                matRoof,
+                matWindowGlow);
+
             CreateStreetlamp("MidCity_Lamp_1", midCityObj.transform, new Vector3(-8.5f, 0f, 165f), volumetricLighting, matSkyscraper);
             CreateStreetlamp("MidCity_Lamp_2", midCityObj.transform, new Vector3(8.5f, 0f, 235f), volumetricLighting, matSkyscraper);
 
-            CreateDrivableCar("Car_MidCity_Parked_1", midCityObj.transform, new Vector3(-11f, 0.8f, 150f), Quaternion.identity, matCarParked, false, volumetricLighting);
-            CreateDrivableCar("Car_MidCity_NPC_1", midCityObj.transform, new Vector3(11f, 0.8f, 215f), Quaternion.Euler(0, 90, 0), matCarNpc, true, volumetricLighting);
+            CreateDrivableCar("Car_MidCity_Sports", midCityObj.transform, new Vector3(-11f, 0.8f, 150f), Quaternion.identity, matCarSports, false, VehicleVisualStyle.SportsCar, volumetricLighting);
+            CreateDrivableCar("Car_MidCity_NPC_Sedan", midCityObj.transform, new Vector3(3.5f, 0.8f, 180f), Quaternion.identity, matCarTaxi, true, VehicleVisualStyle.Sedan, volumetricLighting,
+                new List<Vector3> { new Vector3(3.5f, 0.8f, 125f), new Vector3(3.5f, 0.8f, 275f), new Vector3(-3.5f, 0.8f, 275f), new Vector3(-3.5f, 0.8f, 125f) });
             CreatePoliceUnit("Police_MidCity_1", midCityObj.transform, new Vector3(-15f, 1f, 185f), matPolice);
             CreatePoliceUnit("Police_MidCity_2", midCityObj.transform, new Vector3(15f, 1f, 255f), matPolice);
+
+            CreatePedestrian("Ped_MidCity_1", midCityObj.transform, new Vector3(-9.5f, 1f, 160f), new List<Vector3> { new Vector3(-9.5f, 1f, 130f), new Vector3(-9.5f, 1f, 260f) });
+            CreatePedestrian("Ped_MidCity_2", midCityObj.transform, new Vector3(9.5f, 1f, 220f), new List<Vector3> { new Vector3(9.5f, 1f, 150f), new Vector3(9.5f, 1f, 270f) });
 
             // =========================================================================
             // 3. GALAXY CITY (LONDON TYPE) - High Threat (Z: 310 to 530)
@@ -348,16 +428,40 @@ namespace Hurricane.Editor
             CreateBox("Ground_GalaxyCity", galaxyObj.transform, new Vector3(0f, -0.52f, 420f), new Vector3(220f, 1f, 220f), matGalaxyGround);
             CityRegion galaxyRegion = CreateCityRegionVolume(galaxyObj, CityId.GalaxyCity, new Vector3(0f, 25f, 420f), new Vector3(220f, 55f, 220f));
 
-            // Cross Streets
-            CreateBox("Galaxy_CrossRoad_1", galaxyObj.transform, new Vector3(0f, 0.03f, 370f), new Vector3(180f, 0.1f, 14f), matRoad);
-            CreateBox("Galaxy_CrossRoad_2", galaxyObj.transform, new Vector3(0f, 0.03f, 450f), new Vector3(180f, 0.1f, 14f), matRoad);
+            // Cross Streets + Crosswalks
+            CreateRoadSegmentWithMarkings("Galaxy_CrossRoad_1", galaxyObj.transform, new Vector3(0f, 0.03f, 370f), 14f, 180f, isNorthSouth: false, matRoad, matSidewalk, matLaneLine, null);
+            CreateRoadSegmentWithMarkings("Galaxy_CrossRoad_2", galaxyObj.transform, new Vector3(0f, 0.03f, 450f), 14f, 180f, isNorthSouth: false, matRoad, matSidewalk, matLaneLine, null);
+            CreateCrosswalk("Galaxy_Crosswalk_1", galaxyObj.transform, new Vector3(0f, 0.05f, 362f), 14f, matLaneLine);
+            CreateCrosswalk("Galaxy_Crosswalk_2", galaxyObj.transform, new Vector3(0f, 0.05f, 442f), 14f, matLaneLine);
 
-            // Skyscrapers
+            // Skyscrapers + London Clock Tower + Police Station
             CreateBox("Skyscraper_1", galaxyObj.transform, new Vector3(-35f, 22f, 345f), new Vector3(22f, 44f, 22f), matSkyscraper);
             CreateBox("Skyscraper_2", galaxyObj.transform, new Vector3(36f, 26f, 348f), new Vector3(24f, 52f, 24f), matSkyscraper);
             CreateBox("Skyscraper_3", galaxyObj.transform, new Vector3(-38f, 20f, 405f), new Vector3(24f, 40f, 26f), matSkyscraper);
             CreateBox("Skyscraper_4", galaxyObj.transform, new Vector3(38f, 28f, 412f), new Vector3(22f, 56f, 22f), matSkyscraper);
             CreateBox("Skyscraper_5", galaxyObj.transform, new Vector3(35f, 18f, 490f), new Vector3(26f, 36f, 24f), matSkyscraper);
+
+            // London-style Clock Tower Landmark
+            CreateBox("Galaxy_ClockTower_Base", galaxyObj.transform, new Vector3(-22f, 18f, 395f), new Vector3(7f, 36f, 7f), matTownBuilding);
+            CreateBox("Galaxy_ClockTower_Face", galaxyObj.transform, new Vector3(-22f, 31f, 395f), new Vector3(7.4f, 4f, 7.4f), matWindowGlow);
+            CreateBox("Galaxy_ClockTower_Spire", galaxyObj.transform, new Vector3(-22f, 39f, 395f), new Vector3(4f, 7f, 4f), matRoof);
+
+            // Galaxy City Police Station
+            CreateBox("Galaxy_Police_Station", galaxyObj.transform, new Vector3(26f, 6f, 395f), new Vector3(16f, 12f, 16f), matPolice);
+
+            // Luxury Villa Safehouse in Galaxy City ($60,000)
+            CreateDetailedSafehouse(
+                "Safehouse_Galaxy_LuxuryVilla",
+                galaxyObj.transform,
+                new Vector3(-36f, 0f, 365f),
+                "galaxy_luxury_villa",
+                "Galaxy City Luxury Villa",
+                CityId.GalaxyCity,
+                purchasePrice: 60000,
+                isStarterHome: false,
+                matSkyscraper,
+                matRoof,
+                matWindowGlow);
 
             // Volumetric Streetlamps in Galaxy City
             CreateStreetlamp("Galaxy_Lamp_1", galaxyObj.transform, new Vector3(-8.5f, 0f, 355f), volumetricLighting, matSkyscraper);
@@ -369,8 +473,9 @@ namespace Hurricane.Editor
             CreateTrafficSignal("TrafficSignal_Galaxy_1", galaxyObj.transform, new Vector3(0f, 0f, 370f), 0f);
             CreateTrafficSignal("TrafficSignal_Galaxy_2", galaxyObj.transform, new Vector3(0f, 0f, 450f), 6f);
 
-            // Robin Mafia Boss HQ Dropoff
-            GameObject robinHqBuilding = CreateBox("Robin_Mafia_HQ", galaxyObj.transform, new Vector3(32f, 8f, 470f), new Vector3(18f, 16f, 18f), matRobinHQ);
+            // Robin Mafia Boss Mansion & Dropoff
+            CreateBox("Robin_Mafia_Mansion", galaxyObj.transform, new Vector3(32f, 8f, 470f), new Vector3(20f, 16f, 20f), matRobinHQ);
+            CreateBox("Robin_Mansion_Roof", galaxyObj.transform, new Vector3(32f, 17f, 470f), new Vector3(21f, 2f, 21f), matRoof);
             GameObject dropoffMarker = CreateMarkerSphere("RobinHQ_DropoffPoint", galaxyObj.transform, new Vector3(18f, 1f, 470f), 2.0f, matRobinHQ);
             robinDropoff = dropoffMarker.transform;
 
@@ -385,12 +490,20 @@ namespace Hurricane.Editor
             heliObj.SetActive(false);
             rescueHeli = heliObj.transform;
 
-            // Vehicles & Police in Galaxy City
-            CreateDrivableCar("Car_Galaxy_Parked_1", galaxyObj.transform, new Vector3(-10f, 0.8f, 335f), Quaternion.identity, matCarParked, false, volumetricLighting);
-            CreateDrivableCar("Car_Galaxy_NPC_1", galaxyObj.transform, new Vector3(10f, 0.8f, 425f), Quaternion.Euler(0, 180, 0), matCarNpc, true, volumetricLighting);
+            // Multi-part Vehicles (Mafia SUV, Police Cruiser, NPC Sedan) + TrafficAI in Galaxy City
+            CreateDrivableCar("Car_Galaxy_MafiaSUV", galaxyObj.transform, new Vector3(-10f, 0.8f, 335f), Quaternion.identity, matCarMafia, false, VehicleVisualStyle.MafiaSUV, volumetricLighting);
+            CreateDrivableCar("Car_Galaxy_PoliceCruiser", galaxyObj.transform, new Vector3(13f, 0.8f, 395f), Quaternion.Euler(0, 180, 0), matPolice, false, VehicleVisualStyle.PoliceCruiser, volumetricLighting);
+            CreateDrivableCar("Car_Galaxy_NPC_Traffic", galaxyObj.transform, new Vector3(3.5f, 0.8f, 410f), Quaternion.identity, matCarTaxi, true, VehicleVisualStyle.Sedan, volumetricLighting,
+                new List<Vector3> { new Vector3(3.5f, 0.8f, 330f), new Vector3(3.5f, 0.8f, 510f), new Vector3(-3.5f, 0.8f, 510f), new Vector3(-3.5f, 0.8f, 330f) });
+
             CreatePoliceUnit("Police_Galaxy_1", galaxyObj.transform, new Vector3(-16f, 1f, 380f), matPolice);
             CreatePoliceUnit("Police_Galaxy_2", galaxyObj.transform, new Vector3(16f, 1f, 435f), matPolice);
             CreatePoliceUnit("Police_Galaxy_3", galaxyObj.transform, new Vector3(-14f, 1f, 480f), matPolice);
+
+            // Sidewalk NPC Pedestrians in Galaxy City
+            CreatePedestrian("Ped_Galaxy_1", galaxyObj.transform, new Vector3(-9.5f, 1f, 355f), new List<Vector3> { new Vector3(-9.5f, 1f, 330f), new Vector3(-9.5f, 1f, 490f) });
+            CreatePedestrian("Ped_Galaxy_2", galaxyObj.transform, new Vector3(9.5f, 1f, 420f), new List<Vector3> { new Vector3(9.5f, 1f, 340f), new Vector3(9.5f, 1f, 500f) });
+            CreatePedestrian("Ped_Galaxy_3", galaxyObj.transform, new Vector3(25f, 1f, 378f), new List<Vector3> { new Vector3(-40f, 1f, 378f), new Vector3(40f, 1f, 378f) });
 
             // =========================================================================
             // 4. TOLL BORDER GATES (Between SmallTown <-> MidTier <-> GalaxyCity)
@@ -514,7 +627,9 @@ namespace Hurricane.Editor
             Quaternion rotation,
             Material bodyMat,
             bool withNpcDriver,
-            VolumetricLightingController volumetricLighting = null)
+            VehicleVisualStyle style = VehicleVisualStyle.Sedan,
+            VolumetricLightingController volumetricLighting = null,
+            List<Vector3> trafficWaypoints = null)
         {
             GameObject car = new GameObject(name);
             car.transform.SetParent(parent);
@@ -522,7 +637,7 @@ namespace Hurricane.Editor
             car.tag = "Vehicle";
 
             Rigidbody rb = car.AddComponent<Rigidbody>();
-            rb.mass = 1200f;
+            rb.mass = style == VehicleVisualStyle.MafiaSUV ? 1650f : 1200f;
             rb.linearDamping = 0.2f;
             rb.angularDamping = 1.5f;
 
@@ -530,21 +645,59 @@ namespace Hurricane.Editor
             bodyCol.center = new Vector3(0f, 0.65f, 0f);
             bodyCol.size = new Vector3(2.0f, 1.1f, 4.2f);
 
-            // Visual Chassis + Cabin
-            GameObject chassis = CreateBox("Chassis", car.transform, position + rotation * new Vector3(0f, 0.55f, 0f), new Vector3(1.9f, 0.65f, 4.1f), bodyMat);
-            chassis.transform.rotation = rotation;
-            GameObject cabin = CreateBox("Cabin", car.transform, position + rotation * new Vector3(0f, 1.15f, -0.2f), new Vector3(1.6f, 0.6f, 2.0f), bodyMat);
-            cabin.transform.rotation = rotation;
+            Material glassMat = GetOrCreateMaterial("Mat_CarGlass", new Color(0.12f, 0.18f, 0.24f));
+            Material tireMat = GetOrCreateMaterial("Mat_CarTire", new Color(0.08f, 0.08f, 0.09f));
+            Material headLightMat = GetOrCreateEmissiveMaterial("Mat_HeadlightGlow", new Color(1f, 0.96f, 0.8f), 2.2f);
+            Material tailLightMat = GetOrCreateEmissiveMaterial("Mat_TaillightGlow", new Color(1f, 0.12f, 0.12f), 2.0f);
+
+            // Multi-part Chassis + Cabin + Windshield
+            GameObject chassisRoot = new GameObject("ChassisRoot");
+            chassisRoot.transform.SetParent(car.transform, false);
+
+            float chassisHeight = style == VehicleVisualStyle.MafiaSUV ? 0.8f : (style == VehicleVisualStyle.SportsCar ? 0.52f : 0.62f);
+            float cabinHeight = style == VehicleVisualStyle.MafiaSUV ? 0.78f : (style == VehicleVisualStyle.SportsCar ? 0.48f : 0.58f);
+            float cabinLength = style == VehicleVisualStyle.MafiaSUV ? 2.7f : 2.0f;
+
+            CreateBox("Chassis", chassisRoot.transform, position + rotation * new Vector3(0f, 0.52f, 0f), new Vector3(1.92f, chassisHeight, 4.15f), bodyMat).transform.rotation = rotation;
+            CreateBox("Cabin", chassisRoot.transform, position + rotation * new Vector3(0f, 0.52f + chassisHeight * 0.5f + cabinHeight * 0.5f, -0.15f), new Vector3(1.62f, cabinHeight, cabinLength), bodyMat).transform.rotation = rotation;
+            CreateBox("Windshield", chassisRoot.transform, position + rotation * new Vector3(0f, 0.52f + chassisHeight * 0.5f + cabinHeight * 0.48f, cabinLength * 0.5f - 0.12f), new Vector3(1.5f, cabinHeight * 0.75f, 0.12f), glassMat).transform.rotation = rotation;
+
+            // Emissive Headlights & Taillights
+            CreateBox("HeadlightLens_L", chassisRoot.transform, position + rotation * new Vector3(-0.68f, 0.56f, 2.08f), new Vector3(0.32f, 0.16f, 0.08f), headLightMat).transform.rotation = rotation;
+            CreateBox("HeadlightLens_R", chassisRoot.transform, position + rotation * new Vector3(0.68f, 0.56f, 2.08f), new Vector3(0.32f, 0.16f, 0.08f), headLightMat).transform.rotation = rotation;
+            CreateBox("TaillightLens_L", chassisRoot.transform, position + rotation * new Vector3(-0.68f, 0.56f, -2.08f), new Vector3(0.36f, 0.16f, 0.08f), tailLightMat).transform.rotation = rotation;
+            CreateBox("TaillightLens_R", chassisRoot.transform, position + rotation * new Vector3(0.68f, 0.56f, -2.08f), new Vector3(0.36f, 0.16f, 0.08f), tailLightMat).transform.rotation = rotation;
+
+            // Police Cruiser Lightbar
+            if (style == VehicleVisualStyle.PoliceCruiser)
+            {
+                Material blueBar = GetOrCreateEmissiveMaterial("Mat_PoliceBlue", new Color(0.15f, 0.45f, 1f), 2.5f);
+                Material redBar = GetOrCreateEmissiveMaterial("Mat_PoliceRed", new Color(1f, 0.15f, 0.15f), 2.5f);
+                float roofY = 0.52f + chassisHeight * 0.5f + cabinHeight + 0.12f;
+                CreateBox("Lightbar_Blue", chassisRoot.transform, position + rotation * new Vector3(-0.35f, roofY, -0.15f), new Vector3(0.6f, 0.18f, 0.35f), blueBar).transform.rotation = rotation;
+                CreateBox("Lightbar_Red", chassisRoot.transform, position + rotation * new Vector3(0.35f, roofY, -0.15f), new Vector3(0.6f, 0.18f, 0.35f), redBar).transform.rotation = rotation;
+            }
+
+            // 4 Separate Wheel Meshes wired to VehicleController
+            Transform flWheel = CreateCarWheel("Wheel_FL", car.transform, position + rotation * new Vector3(-0.92f, 0.36f, 1.35f), rotation, tireMat);
+            Transform frWheel = CreateCarWheel("Wheel_FR", car.transform, position + rotation * new Vector3(0.92f, 0.36f, 1.35f), rotation, tireMat);
+            Transform rlWheel = CreateCarWheel("Wheel_RL", car.transform, position + rotation * new Vector3(-0.92f, 0.36f, -1.35f), rotation, tireMat);
+            Transform rrWheel = CreateCarWheel("Wheel_RR", car.transform, position + rotation * new Vector3(0.92f, 0.36f, -1.35f), rotation, tireMat);
 
             Transform seat = CreateEmptyMarker("DriverSeat", car.transform, position + rotation * new Vector3(-0.4f, 0.9f, 0.1f)).transform;
             Transform leftExit = CreateEmptyMarker("LeftExit", car.transform, position + rotation * new Vector3(-2.1f, 0.5f, 0f)).transform;
             Transform rightExit = CreateEmptyMarker("RightExit", car.transform, position + rotation * new Vector3(2.1f, 0.5f, 0f)).transform;
 
             VehicleController vc = car.AddComponent<VehicleController>();
+            SetSerializedObjectBool(vc, "isPoliceVehicle", style == VehicleVisualStyle.PoliceCruiser);
+            SetSerializedObjectRef(vc, "frontLeftMesh", flWheel);
+            SetSerializedObjectRef(vc, "frontRightMesh", frWheel);
+            SetSerializedObjectRef(vc, "rearLeftMesh", rlWheel);
+            SetSerializedObjectRef(vc, "rearRightMesh", rrWheel);
             SetSerializedObjectRef(vc, "driverSeatPoint", seat);
             SetSerializedObjectRef(vc, "leftExitPoint", leftExit);
             SetSerializedObjectRef(vc, "rightExitPoint", rightExit);
-            SetSerializedObjectRef(vc, "chassisVisualRoot", chassis.transform);
+            SetSerializedObjectRef(vc, "chassisVisualRoot", chassisRoot.transform);
 
             if (volumetricLighting != null)
             {
@@ -566,9 +719,159 @@ namespace Hurricane.Editor
                 npc.transform.localScale = new Vector3(0.5f, 0.7f, 0.5f);
                 if (npc.TryGetComponent<Collider>(out var npcCol)) UnityEngine.Object.DestroyImmediate(npcCol);
                 SetSerializedObjectRef(vc, "initialNpcDriver", npc);
+
+                if (trafficWaypoints != null && trafficWaypoints.Count >= 2)
+                {
+                    TrafficVehicleAI trafficAi = car.AddComponent<TrafficVehicleAI>();
+                    trafficAi.SetWaypoints(trafficWaypoints, loop: true);
+                }
             }
 
             return vc;
+        }
+
+        private static Transform CreateCarWheel(string name, Transform parent, Vector3 worldPos, Quaternion carRot, Material tireMat)
+        {
+            GameObject wheelPivot = new GameObject(name);
+            wheelPivot.transform.SetParent(parent);
+            wheelPivot.transform.SetPositionAndRotation(worldPos, carRot);
+
+            GameObject cyl = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            cyl.name = "TireMesh";
+            cyl.transform.SetParent(wheelPivot.transform, false);
+            cyl.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+            cyl.transform.localScale = new Vector3(0.72f, 0.16f, 0.72f);
+            if (cyl.TryGetComponent<Collider>(out var col)) UnityEngine.Object.DestroyImmediate(col);
+            Renderer r = cyl.GetComponent<Renderer>();
+            if (r != null && tireMat != null) r.sharedMaterial = tireMat;
+            return wheelPivot.transform;
+        }
+
+        private static void CreateRoadSegmentWithMarkings(
+            string name,
+            Transform parent,
+            Vector3 centerPos,
+            float width,
+            float length,
+            bool isNorthSouth,
+            Material roadMat,
+            Material sidewalkMat,
+            Material laneLineMat,
+            Material guardrailMat)
+        {
+            GameObject roadGroup = new GameObject(name);
+            roadGroup.transform.SetParent(parent);
+
+            Vector3 roadScale = isNorthSouth ? new Vector3(width, 0.1f, length) : new Vector3(length, 0.1f, width);
+            CreateBox($"{name}_Asphalt", roadGroup.transform, centerPos, roadScale, roadMat);
+
+            // Sidewalks / Curbs on both sides
+            float sidewalkWidth = 2.4f;
+            float offset = width * 0.5f + sidewalkWidth * 0.5f;
+            Vector3 swScale = isNorthSouth ? new Vector3(sidewalkWidth, 0.22f, length) : new Vector3(length, 0.22f, sidewalkWidth);
+            Vector3 swOffset = isNorthSouth ? new Vector3(offset, 0.06f, 0f) : new Vector3(0f, 0.06f, offset);
+            CreateBox($"{name}_Sidewalk_A", roadGroup.transform, centerPos - swOffset, swScale, sidewalkMat);
+            CreateBox($"{name}_Sidewalk_B", roadGroup.transform, centerPos + swOffset, swScale, sidewalkMat);
+
+            // Dashed center lane lines
+            float dashSpacing = 10f;
+            int dashCount = Mathf.FloorToInt(length / dashSpacing);
+            float start = -length * 0.5f + dashSpacing * 0.5f;
+            for (int i = 0; i < dashCount; i++)
+            {
+                float d = start + i * dashSpacing;
+                Vector3 dashPos = centerPos + (isNorthSouth ? new Vector3(0f, 0.07f, d) : new Vector3(d, 0.07f, 0f));
+                Vector3 dashScale = isNorthSouth ? new Vector3(0.25f, 0.03f, 4.5f) : new Vector3(4.5f, 0.03f, 0.25f);
+                CreateBox($"Dash_{i}", roadGroup.transform, dashPos, dashScale, laneLineMat);
+            }
+
+            // Optional Highway Guardrails
+            if (guardrailMat != null && isNorthSouth)
+            {
+                float railOffset = width * 0.5f + 0.35f;
+                CreateBox($"{name}_Guardrail_L", roadGroup.transform, centerPos + new Vector3(-railOffset, 0.55f, 0f), new Vector3(0.2f, 0.6f, length), guardrailMat);
+                CreateBox($"{name}_Guardrail_R", roadGroup.transform, centerPos + new Vector3(railOffset, 0.55f, 0f), new Vector3(0.2f, 0.6f, length), guardrailMat);
+            }
+        }
+
+        private static void CreateCrosswalk(string name, Transform parent, Vector3 centerPos, float roadWidth, Material stripeMat)
+        {
+            GameObject cw = new GameObject(name);
+            cw.transform.SetParent(parent);
+            int stripes = 6;
+            float spacing = roadWidth / (stripes + 1);
+            for (int i = 0; i < stripes; i++)
+            {
+                float x = -roadWidth * 0.5f + spacing * (i + 1);
+                CreateBox($"Stripe_{i}", cw.transform, centerPos + new Vector3(x, 0.04f, 0f), new Vector3(0.8f, 0.03f, 3.2f), stripeMat);
+            }
+        }
+
+        private static SafehouseProperty CreateDetailedSafehouse(
+            string name,
+            Transform parent,
+            Vector3 worldPos,
+            string propertyId,
+            string propertyName,
+            CityId cityId,
+            int purchasePrice,
+            bool isStarterHome,
+            Material wallMat,
+            Material roofMat,
+            Material windowMat)
+        {
+            GameObject house = new GameObject(name);
+            house.transform.SetParent(parent);
+            house.transform.position = worldPos;
+
+            // Main house walls, roof, porch, door, glowing window, garage bay
+            CreateBox("MainWalls", house.transform, worldPos + new Vector3(0f, 3f, 0f), new Vector3(10f, 6f, 9f), wallMat);
+            CreateBox("Roof", house.transform, worldPos + new Vector3(0f, 6.5f, 0f), new Vector3(11.2f, 1.0f, 10.2f), roofMat);
+            CreateBox("Porch", house.transform, worldPos + new Vector3(0f, 0.25f, 5.5f), new Vector3(5f, 0.5f, 2.5f), wallMat);
+            CreateBox("FrontDoor", house.transform, worldPos + new Vector3(0f, 1.75f, 4.55f), new Vector3(1.6f, 3.0f, 0.2f), roofMat);
+            CreateBox("GlowingWindow_L", house.transform, worldPos + new Vector3(-2.8f, 3.2f, 4.55f), new Vector3(1.8f, 1.4f, 0.15f), windowMat);
+            CreateBox("GlowingWindow_R", house.transform, worldPos + new Vector3(2.8f, 3.2f, 4.55f), new Vector3(1.8f, 1.4f, 0.15f), windowMat);
+            CreateBox("GarageBay", house.transform, worldPos + new Vector3(8.5f, 2.25f, 0f), new Vector3(6.5f, 4.5f, 8f), wallMat);
+
+            Transform spawnPt = CreateEmptyMarker("SpawnPoint", house.transform, worldPos + new Vector3(0f, 1f, 6.8f)).transform;
+            Transform garagePt = CreateEmptyMarker("GarageSpawnPoint", house.transform, worldPos + new Vector3(8.5f, 1f, 7.5f)).transform;
+
+            BoxCollider zone = house.AddComponent<BoxCollider>();
+            zone.isTrigger = true;
+            zone.center = new Vector3(0f, 2f, 6.5f);
+            zone.size = new Vector3(10f, 4f, 6f);
+
+            SafehouseProperty prop = house.AddComponent<SafehouseProperty>();
+            SetSerializedObjectString(prop, "propertyId", propertyId);
+            SetSerializedObjectString(prop, "propertyName", propertyName);
+            SetSerializedObjectInt(prop, "cityId", (int)cityId);
+            SetSerializedObjectInt(prop, "purchasePrice", purchasePrice);
+            SetSerializedObjectBool(prop, "isStarterHome", isStarterHome);
+            SetSerializedObjectRef(prop, "spawnPoint", spawnPt);
+            SetSerializedObjectRef(prop, "garageSpawnPoint", garagePt);
+            SetSerializedObjectRef(prop, "zoneCollider", zone);
+            return prop;
+        }
+
+        private static NPCPedestrian CreatePedestrian(string name, Transform parent, Vector3 worldPos, List<Vector3> waypoints)
+        {
+            GameObject pedObj = new GameObject(name);
+            pedObj.transform.SetParent(parent);
+            pedObj.transform.position = worldPos;
+            NPCPedestrian ped = pedObj.AddComponent<NPCPedestrian>();
+            if (waypoints != null && waypoints.Count > 0)
+            {
+                ped.SetWaypoints(waypoints);
+            }
+            return ped;
+        }
+
+        private static Material GetOrCreateEmissiveMaterial(string matName, Color emissionColor, float intensity)
+        {
+            Material mat = GetOrCreateMaterial(matName, emissionColor);
+            mat.EnableKeyword("_EMISSION");
+            mat.SetColor("_EmissionColor", emissionColor * intensity);
+            return mat;
         }
 
         private static Terrain CreateDeformableWorldTerrain(Transform parent, ProceduralPBRGenerator proceduralPbr)
@@ -707,7 +1010,8 @@ namespace Hurricane.Editor
             cc.radius = 0.4f;
 
             Animator anim = null;
-            GameObject adamFbx = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/AdamPlayer/Ch08_nonPBR@Idle.fbx");
+            Transform rightHandMount = null;
+            GameObject adamFbx = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/AdamPlayer/Ch08_nonPBR.fbx");
             if (adamFbx != null)
             {
                 GameObject model = (GameObject)PrefabUtility.InstantiatePrefab(adamFbx, player.transform);
@@ -717,6 +1021,15 @@ namespace Hurricane.Editor
                 anim = model.GetComponent<Animator>() ?? model.AddComponent<Animator>();
                 RuntimeAnimatorController animCtrl = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>("Assets/AdamPlayer/PlayerAnimator.controller");
                 if (animCtrl != null) anim.runtimeAnimatorController = animCtrl;
+
+                foreach (Transform child in model.GetComponentsInChildren<Transform>(true))
+                {
+                    if (child.name.IndexOf("RightHand", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        rightHandMount = child;
+                        break;
+                    }
+                }
             }
             else
             {
@@ -727,8 +1040,18 @@ namespace Hurricane.Editor
                 if (capsule.TryGetComponent<Collider>(out var col)) UnityEngine.Object.DestroyImmediate(col);
             }
 
+            if (rightHandMount == null)
+            {
+                GameObject mountObj = new GameObject("WeaponHandMount");
+                mountObj.transform.SetParent(player.transform, false);
+                mountObj.transform.localPosition = new Vector3(0.32f, 1.25f, 0.35f);
+                rightHandMount = mountObj.transform;
+            }
+
             HealthSystem health = player.AddComponent<HealthSystem>();
             WeaponInventory weapons = player.AddComponent<WeaponInventory>();
+            WeaponVisuals weaponVisuals = player.AddComponent<WeaponVisuals>();
+            weaponVisuals.SetWeaponMount(rightHandMount);
             PlayerController pc = player.AddComponent<PlayerController>();
 
             pc.controller = cc;
@@ -772,6 +1095,9 @@ namespace Hurricane.Editor
             PlayerController playerController,
             ThirdPersonCamera thirdPersonCam,
             WeatherSystem weatherSystem,
+            SafehouseManager safehouseManager,
+            MinimapAndWorldMap minimapAndWorldMap,
+            ProceduralAudioManager audioManager,
             out MobileTouchHUD mobileTouchHud,
             out HurricaneHUDController hudController)
         {
@@ -858,6 +1184,7 @@ namespace Hurricane.Editor
             TMP_Text vpnBadge = CreateUIText("VpnBadgeText", topBar.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-340f, 22f), new Vector2(130f, 30f), "VPN: OFF", 18, Color.magenta, TextAlignmentOptions.Right);
 
             // Top-Right Quick Buttons
+            Button openMapBtn = CreateUIButton("OpenMapBtn", topBar.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-385f, 0f), new Vector2(120f, 58f), "MAP (M)", new Color(0.28f, 0.38f, 0.55f, 0.95f));
             Button openPhoneBtn = CreateUIButton("OpenPhonePassportBtn", topBar.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-240f, 0f), new Vector2(135f, 58f), "PHONE / ID", new Color(0.15f, 0.45f, 0.75f, 0.95f));
             Button openShopBtn = CreateUIButton("OpenShopBtn", topBar.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-90f, 0f), new Vector2(130f, 58f), "SHOP", new Color(0.2f, 0.65f, 0.35f, 0.95f));
 
@@ -962,7 +1289,19 @@ namespace Hurricane.Editor
             Button autoWeatherBtn = CreateUIButton("WeatherAutoBtn", weatherBar.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-25f, 0f), new Vector2(52f, 44f), "AUTO", new Color(0.25f, 0.65f, 0.38f, 0.95f));
 
             // -----------------------------------------------------------------
-            // 10. Toast Notification Banner
+            // 10. Safehouse Action Panel
+            // -----------------------------------------------------------------
+            GameObject safehousePanel = CreateUIPanel("SafehousePanel", hudRoot.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(560f, 360f), new Color(0.08f, 0.12f, 0.1f, 0.96f));
+            TMP_Text safehouseTitleText = CreateUIText("SafehouseTitleText", safehousePanel.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -34f), new Vector2(510f, 44f), "SAFEHOUSE", 26, Color.white, TextAlignmentOptions.Center);
+            TMP_Text safehouseStatusText = CreateUIText("SafehouseStatusText", safehousePanel.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -78f), new Vector2(510f, 40f), "OWNED", 18, Color.green, TextAlignmentOptions.Center);
+            Button buyHomeBtn = CreateUIButton("BuySafehouseBtn", safehousePanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 45f), new Vector2(340f, 48f), "BUY SAFEHOUSE", new Color(0.85f, 0.55f, 0.12f));
+            Button restHomeBtn = CreateUIButton("RestSafehouseBtn", safehousePanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-130f, -15f), new Vector2(230f, 48f), "REST & SAVE (100% HP)", new Color(0.2f, 0.65f, 0.35f));
+            Button clearHeatBtn = CreateUIButton("ClearHeatSafehouseBtn", safehousePanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(130f, -15f), new Vector2(230f, 48f), "LAY LOW (CLEAR 1★)", new Color(0.2f, 0.45f, 0.78f));
+            Button spawnGarageBtn = CreateUIButton("SpawnGarageCarBtn", safehousePanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -75f), new Vector2(340f, 48f), "SPAWN GARAGE CAR", new Color(0.5f, 0.35f, 0.75f));
+            Button closeSafehouseBtn = CreateUIButton("CloseSafehouseBtn", safehousePanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 34f), new Vector2(160f, 42f), "CLOSE", new Color(0.65f, 0.2f, 0.2f));
+
+            // -----------------------------------------------------------------
+            // 11. Toast Notification Banner
             // -----------------------------------------------------------------
             GameObject toastObj = CreateUIPanel("ToastBanner", hudRoot.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -155f), new Vector2(720f, 56f), new Color(0.05f, 0.07f, 0.1f, 0.9f));
             TMP_Text toastText = CreateUIText("ToastText", toastObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(680f, 46f), "", 20, Color.yellow, TextAlignmentOptions.Center);
@@ -973,6 +1312,9 @@ namespace Hurricane.Editor
             SetSerializedObjectRef(hudController, "shopController", shopController);
             SetSerializedObjectRef(hudController, "weaponInventory", playerController.GetComponent<WeaponInventory>());
             SetSerializedObjectRef(hudController, "weatherSystem", weatherSystem);
+            SetSerializedObjectRef(hudController, "safehouseManager", safehouseManager);
+            SetSerializedObjectRef(hudController, "minimapAndWorldMap", minimapAndWorldMap);
+            SetSerializedObjectRef(hudController, "audioManager", audioManager);
 
             SetSerializedObjectRef(hudController, "cashText", cashText);
             SetSerializedObjectRef(hudController, "cityThreatText", cityThreatText);
@@ -985,6 +1327,7 @@ namespace Hurricane.Editor
 
             SetSerializedObjectRef(hudController, "openPhonePassportButton", openPhoneBtn);
             SetSerializedObjectRef(hudController, "openShopButton", openShopBtn);
+            SetSerializedObjectRef(hudController, "openMapButton", openMapBtn);
             SetSerializedObjectRef(hudController, "startRobinMissionButton", startRobinBtn);
 
             SetSerializedObjectRef(hudController, "weatherStatusText", weatherStatusText);
@@ -997,6 +1340,16 @@ namespace Hurricane.Editor
             SetSerializedObjectRef(hudController, "closePhonePassportButton", closePhoneBtn);
             SetSerializedObjectRef(hudController, "shopPanel", shopPanel);
             SetSerializedObjectRef(hudController, "closeShopButton", closeShopBtn);
+
+            SetSerializedObjectRef(hudController, "safehousePanel", safehousePanel);
+            SetSerializedObjectRef(hudController, "safehouseTitleText", safehouseTitleText);
+            SetSerializedObjectRef(hudController, "safehouseStatusText", safehouseStatusText);
+            SetSerializedObjectRef(hudController, "buySafehouseButton", buyHomeBtn);
+            SetSerializedObjectRef(hudController, "restSafehouseButton", restHomeBtn);
+            SetSerializedObjectRef(hudController, "clearHeatSafehouseButton", clearHeatBtn);
+            SetSerializedObjectRef(hudController, "spawnGarageCarButton", spawnGarageBtn);
+            SetSerializedObjectRef(hudController, "closeSafehouseButton", closeSafehouseBtn);
+
             SetSerializedObjectRef(hudController, "bribePopupPanel", bribePanel);
             SetSerializedObjectRef(hudController, "bribeMessageText", bribeMsg);
             SetSerializedObjectRef(hudController, "bribeConfirmButton", bribeOkBtn);
@@ -1019,6 +1372,7 @@ namespace Hurricane.Editor
             // Hide popups in edit mode so scene looks clean
             phonePanel.SetActive(false);
             shopPanel.SetActive(false);
+            safehousePanel.SetActive(false);
             bribePanel.SetActive(false);
             jailPanel.SetActive(false);
             vpnPanel.SetActive(false);
@@ -1271,6 +1625,30 @@ namespace Hurricane.Editor
         private static void SetSerializedObjectList(UnityEngine.Object target, string propName, UnityEngine.Object[] values)
         {
             SetSerializedObjectArray(target, propName, values);
+        }
+
+        private static void SetSerializedObjectString(UnityEngine.Object target, string propName, string value)
+        {
+            if (target == null) return;
+            SerializedObject so = new SerializedObject(target);
+            SerializedProperty prop = so.FindProperty(propName);
+            if (prop != null)
+            {
+                prop.stringValue = value;
+                so.ApplyModifiedPropertiesWithoutUndo();
+            }
+        }
+
+        private static void SetSerializedObjectBool(UnityEngine.Object target, string propName, bool value)
+        {
+            if (target == null) return;
+            SerializedObject so = new SerializedObject(target);
+            SerializedProperty prop = so.FindProperty(propName);
+            if (prop != null)
+            {
+                prop.boolValue = value;
+                so.ApplyModifiedPropertiesWithoutUndo();
+            }
         }
 
         #endregion

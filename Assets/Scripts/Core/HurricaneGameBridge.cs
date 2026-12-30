@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using Hurricane.Audio;
 using Hurricane.Graphics;
 using Hurricane.Missions;
 using Hurricane.Police;
+using Hurricane.UI;
 using Hurricane.Vehicles;
 using Hurricane.VFX;
 using Hurricane.World;
@@ -13,9 +15,10 @@ namespace Hurricane.Core
     /// <summary>
     /// Central runtime integration bridge binding Economy/Progression (GameManager, PhoneAndPassportSystem),
     /// Player/Combat/Shop (PlayerController, WeaponInventory, ShopController, MobileTouchHUD, ThirdPersonCamera),
-    /// World/Vehicles (CityManager, TollBorderGate, VehicleController, WorldCrimeEvents),
+    /// World/Vehicles (CityManager, TollBorderGate, VehicleController, WorldCrimeEvents, SafehouseManager, NPCPedestrian),
     /// Police/Missions (WantedSystem, PoliceAI, MissionManager, RobinNetworkMission),
-    /// and Dynamic Weather / Procedural PBR / HDRI Sky / Post-Processing / Volumetrics / VFX / Terrain Deformation.
+    /// Dynamic Weather / Procedural PBR / HDRI Sky / Post-Processing / Volumetrics / VFX / Terrain Deformation,
+    /// and Procedural Audio + Minimap/World Map.
     /// </summary>
     [DefaultExecutionOrder(-50)]
     public class HurricaneGameBridge : MonoBehaviour, IShopEconomyProvider
@@ -35,7 +38,7 @@ namespace Hurricane.Core
         [SerializeField] private MissionManager missionManager;
         [SerializeField] private RobinNetworkMission robinNetworkMission;
 
-        [Header("Weather, Graphics, VFX & Terrain Systems (Auto-resolved if unassigned)")]
+        [Header("Weather, Graphics, VFX, Terrain, Safehouse, Audio & Map (Auto-resolved)")]
         [SerializeField] private WeatherSystem weatherSystem;
         [SerializeField] private ProceduralHDRISky proceduralSky;
         [SerializeField] private ProceduralPBRGenerator proceduralPbr;
@@ -43,6 +46,9 @@ namespace Hurricane.Core
         [SerializeField] private VolumetricLightingController volumetricLighting;
         [SerializeField] private ParticleSimulationManager particleManager;
         [SerializeField] private TerrainDeformationSystem terrainDeformation;
+        [SerializeField] private SafehouseManager safehouseManager;
+        [SerializeField] private ProceduralAudioManager audioManager;
+        [SerializeField] private MinimapAndWorldMap minimapAndWorldMap;
 
         [Header("Interaction & Crime Settings")]
         [SerializeField] private float vehicleInteractRadius = 4.0f;
@@ -72,9 +78,10 @@ namespace Hurricane.Core
 
         private void Update()
         {
-            if (playerController != null && playerController.IsInVehicle &&
-                playerController.CurrentVehicle != null &&
-                playerController.CurrentVehicle.TryGetComponent<VehicleController>(out var vc))
+            bool inVehicle = playerController != null && playerController.IsInVehicle && playerController.CurrentVehicle != null;
+            float speedNorm = 0f;
+
+            if (inVehicle && playerController.CurrentVehicle.TryGetComponent<VehicleController>(out var vc))
             {
                 Vector2 move = mobileTouchHud != null ? mobileTouchHud.MoveInput : Vector2.zero;
                 bool handbrake = mobileTouchHud != null && mobileTouchHud.IsSprinting;
@@ -83,14 +90,20 @@ namespace Hurricane.Core
                 float brake = Mathf.Max(0f, -move.y);
                 vc.SetMobileInput(steer, throttle, brake, handbrake);
 
+                speedNorm = Mathf.Clamp01(vc.CurrentSpeedKmh / 140f);
                 if (postProcessing != null)
                 {
-                    postProcessing.SetDynamicSpeedMotionBlur(Mathf.Clamp01(vc.CurrentSpeedKmh / 140f));
+                    postProcessing.SetDynamicSpeedMotionBlur(speedNorm);
                 }
             }
             else if (postProcessing != null)
             {
                 postProcessing.SetDynamicSpeedMotionBlur(0f);
+            }
+
+            if (audioManager != null)
+            {
+                audioManager.UpdateVehicleEngine(inVehicle, speedNorm);
             }
         }
 
@@ -126,6 +139,9 @@ namespace Hurricane.Core
             if (volumetricLighting == null) volumetricLighting = VolumetricLightingController.Instance ?? FindFirstObjectByType<VolumetricLightingController>();
             if (particleManager == null) particleManager = ParticleSimulationManager.Instance ?? FindFirstObjectByType<ParticleSimulationManager>();
             if (terrainDeformation == null) terrainDeformation = TerrainDeformationSystem.Instance ?? FindFirstObjectByType<TerrainDeformationSystem>();
+            if (safehouseManager == null) safehouseManager = SafehouseManager.Instance ?? FindFirstObjectByType<SafehouseManager>();
+            if (audioManager == null) audioManager = ProceduralAudioManager.Instance ?? ProceduralAudioManager.GetOrCreate();
+            if (minimapAndWorldMap == null) minimapAndWorldMap = MinimapAndWorldMap.Instance ?? FindFirstObjectByType<MinimapAndWorldMap>();
         }
 
         private void BindAllSystems()
@@ -196,10 +212,11 @@ namespace Hurricane.Core
             }
             VehicleController.OnAnyVehicleEnterExit += HandleAnyVehicleEnterExit;
 
-            // 8. WeaponInventory <-> GameManager sync
+            // 8. WeaponInventory <-> GameManager sync + Audio
             if (weaponInventory != null)
             {
                 weaponInventory.OnWeaponUnlocked += HandleWeaponInventoryUnlocked;
+                weaponInventory.OnWeaponFired += HandleWeaponFiredAudio;
             }
 
             if (gameManager != null)
@@ -209,6 +226,7 @@ namespace Hurricane.Core
                 gameManager.OnPassportObtained += RefreshShopSafe;
                 gameManager.OnVpnStateChanged += HandleGameManagerVpnChanged;
                 gameManager.OnCashChanged += HandleGameManagerCashChanged;
+                gameManager.OnCashAdded += HandleCashAddedAudio;
             }
 
             // 9. Weather, Graphics, VFX & Terrain Deformation hooks
@@ -217,12 +235,28 @@ namespace Hurricane.Core
                 weatherSystem.OnWeatherChanged += HandleWeatherChanged;
                 weatherSystem.OnAtmosphereUpdated += HandleWeatherAtmosphereUpdated;
                 weatherSystem.OnLightningFlash += HandleWeatherLightningFlash;
+                weatherSystem.OnThunder += HandleWeatherThunderAudio;
             }
 
             VehicleController.OnAnyTireSkidOrSpray += HandleAnyTireSkidOrSpray;
             ProjectileAndExplosion.OnAnyExplosion += HandleAnyExplosion;
             WeaponInventory.OnAnyMuzzleFlash += HandleAnyMuzzleFlash;
             WeaponInventory.OnAnyBulletHit += HandleAnyBulletHit;
+
+            // 10. Safehouses & Pedestrians
+            if (safehouseManager != null)
+            {
+                safehouseManager.BindEconomyCallbacks(
+                    GetCashSafe,
+                    TrySpendCashSafe,
+                    HealPlayerSafe,
+                    SaveGameSafe,
+                    ClearLowHeatSafe
+                );
+                safehouseManager.OnGarageVehicleSpawned += HandleGarageVehicleSpawned;
+            }
+
+            NPCPedestrian.OnAnyPedestrianKilled += HandlePedestrianKilled;
         }
 
         private void UnbindAllSystems()
@@ -261,6 +295,7 @@ namespace Hurricane.Core
             if (weaponInventory != null)
             {
                 weaponInventory.OnWeaponUnlocked -= HandleWeaponInventoryUnlocked;
+                weaponInventory.OnWeaponFired -= HandleWeaponFiredAudio;
             }
 
             if (gameManager != null)
@@ -270,6 +305,7 @@ namespace Hurricane.Core
                 gameManager.OnPassportObtained -= RefreshShopSafe;
                 gameManager.OnVpnStateChanged -= HandleGameManagerVpnChanged;
                 gameManager.OnCashChanged -= HandleGameManagerCashChanged;
+                gameManager.OnCashAdded -= HandleCashAddedAudio;
             }
 
             if (weatherSystem != null)
@@ -277,12 +313,20 @@ namespace Hurricane.Core
                 weatherSystem.OnWeatherChanged -= HandleWeatherChanged;
                 weatherSystem.OnAtmosphereUpdated -= HandleWeatherAtmosphereUpdated;
                 weatherSystem.OnLightningFlash -= HandleWeatherLightningFlash;
+                weatherSystem.OnThunder -= HandleWeatherThunderAudio;
             }
 
             VehicleController.OnAnyTireSkidOrSpray -= HandleAnyTireSkidOrSpray;
             ProjectileAndExplosion.OnAnyExplosion -= HandleAnyExplosion;
             WeaponInventory.OnAnyMuzzleFlash -= HandleAnyMuzzleFlash;
             WeaponInventory.OnAnyBulletHit -= HandleAnyBulletHit;
+
+            if (safehouseManager != null)
+            {
+                safehouseManager.OnGarageVehicleSpawned -= HandleGarageVehicleSpawned;
+            }
+
+            NPCPedestrian.OnAnyPedestrianKilled -= HandlePedestrianKilled;
         }
 
         private void HandleGameManagerVpnChanged(bool _) => RefreshShopSafe();
@@ -335,6 +379,16 @@ namespace Hurricane.Core
                     weatherSystem.CurrentFogColor,
                     weatherSystem.CurrentSunColor,
                     weatherSystem.CurrentSunIntensity);
+            }
+
+            if (audioManager != null)
+            {
+                audioManager.SetPoliceSirenActive(wantedSystem != null && wantedSystem.WantedStars > 0);
+            }
+
+            if (minimapAndWorldMap != null)
+            {
+                minimapAndWorldMap.RescanWorldTargets();
             }
 
             RefreshShopSafe();
@@ -479,6 +533,10 @@ namespace Hurricane.Core
             if (gameManager != null)
             {
                 gameManager.SetWantedStars(newStars);
+            }
+            if (audioManager != null)
+            {
+                audioManager.SetPoliceSirenActive(newStars > 0);
             }
         }
 
@@ -711,6 +769,10 @@ namespace Hurricane.Core
             {
                 terrainDeformation.DeformCrater(center, radius, Mathf.Clamp(radius * 0.22f, 0.3f, 2.0f), paintScorch: true);
             }
+            if (audioManager != null)
+            {
+                audioManager.PlayExplosion(center);
+            }
         }
 
         private void HandleAnyMuzzleFlash(Vector3 pos, Vector3 dir)
@@ -726,6 +788,81 @@ namespace Hurricane.Core
             if (particleManager != null)
             {
                 particleManager.PlayBulletSpark(pos, normal);
+            }
+        }
+
+        private void HandleWeaponFiredAudio(WeaponType weaponType)
+        {
+            if (audioManager == null) return;
+            switch (weaponType)
+            {
+                case WeaponType.Pistol:
+                    audioManager.PlayPistolShot();
+                    break;
+                case WeaponType.MachineGun:
+                    audioManager.PlayMachineGunShot();
+                    break;
+                case WeaponType.RocketLauncher:
+                    audioManager.PlayRocketLaunch();
+                    break;
+            }
+        }
+
+        private void HandleCashAddedAudio(int amount, string reason)
+        {
+            if (audioManager != null && amount > 0)
+            {
+                audioManager.PlayCashPickup();
+            }
+        }
+
+        private void HandleWeatherThunderAudio()
+        {
+            if (audioManager != null)
+            {
+                audioManager.PlayThunder();
+            }
+        }
+
+        private void HandlePedestrianKilled(Vector3 position, int cashReward)
+        {
+            if (gameManager != null && cashReward > 0)
+            {
+                gameManager.AddCash(cashReward, "Pedestrian Cash Drop");
+            }
+        }
+
+        private void HandleGarageVehicleSpawned(SafehouseProperty safehouse, GameObject spawnedCar)
+        {
+            if (minimapAndWorldMap != null)
+            {
+                minimapAndWorldMap.RescanWorldTargets();
+            }
+        }
+
+        private void HealPlayerSafe()
+        {
+            if (playerController == null) return;
+            HealthSystem health = playerController.Health ?? playerController.GetComponent<HealthSystem>();
+            if (health != null)
+            {
+                health.ResetHealth();
+            }
+        }
+
+        private void SaveGameSafe()
+        {
+            if (gameManager != null)
+            {
+                gameManager.SaveGame();
+            }
+        }
+
+        private void ClearLowHeatSafe()
+        {
+            if (wantedSystem != null && wantedSystem.WantedStars <= 1)
+            {
+                wantedSystem.ClearWantedLevel("Laid low at Safehouse");
             }
         }
 

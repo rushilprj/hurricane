@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using Hurricane.Audio;
 using Hurricane.Missions;
 using Hurricane.Police;
 using Hurricane.World;
@@ -14,6 +15,8 @@ namespace Hurricane.UI
     /// - Top Bar: Cash, City + Threat Level, 0-5 Wanted Stars, Phone/Passport/VPN badges, Active Weapon & Ammo
     /// - Phone & Passport Setup Panel
     /// - Shop Panel
+    /// - Safehouse Action Panel (Buy / Rest & Heal / Clear 1-Star Heat / Spawn Garage Car)
+    /// - World Map Toggle Button
     /// - Small Town Bribe Popup
     /// - Galaxy City Jail Overlay (countdown + Pay Bail)
     /// - 5-Star Border VPN Escape Prompt ($300 VPN)
@@ -34,6 +37,9 @@ namespace Hurricane.UI
         [SerializeField] private MissionManager missionManager;
         [SerializeField] private RobinNetworkMission robinMission;
         [SerializeField] private WeatherSystem weatherSystem;
+        [SerializeField] private SafehouseManager safehouseManager;
+        [SerializeField] private MinimapAndWorldMap minimapAndWorldMap;
+        [SerializeField] private ProceduralAudioManager audioManager;
 
         [Header("Top HUD Bar")]
         [SerializeField] private TMP_Text cashText;
@@ -50,6 +56,7 @@ namespace Hurricane.UI
         [Header("Top Bar Quick Buttons")]
         [SerializeField] private Button openPhonePassportButton;
         [SerializeField] private Button openShopButton;
+        [SerializeField] private Button openMapButton;
         [SerializeField] private Button startRobinMissionButton;
 
         [Header("Weather HUD Controls")]
@@ -66,6 +73,16 @@ namespace Hurricane.UI
         [Header("Shop Panel")]
         [SerializeField] private GameObject shopPanel;
         [SerializeField] private Button closeShopButton;
+
+        [Header("Safehouse Action Panel")]
+        [SerializeField] private GameObject safehousePanel;
+        [SerializeField] private TMP_Text safehouseTitleText;
+        [SerializeField] private TMP_Text safehouseStatusText;
+        [SerializeField] private Button buySafehouseButton;
+        [SerializeField] private Button restSafehouseButton;
+        [SerializeField] private Button clearHeatSafehouseButton;
+        [SerializeField] private Button spawnGarageCarButton;
+        [SerializeField] private Button closeSafehouseButton;
 
         [Header("Small Town Bribe Popup")]
         [SerializeField] private GameObject bribePopupPanel;
@@ -98,6 +115,7 @@ namespace Hurricane.UI
 
         private Coroutine _toastCoroutine;
         private bool _isSubscribed;
+        private SafehouseProperty _activeSafehouse;
 
         private void Awake()
         {
@@ -143,51 +161,69 @@ namespace Hurricane.UI
             if (missionManager == null) missionManager = MissionManager.Instance ?? FindFirstObjectByType<MissionManager>();
             if (robinMission == null) robinMission = FindFirstObjectByType<RobinNetworkMission>();
             if (weatherSystem == null) weatherSystem = WeatherSystem.Instance ?? FindFirstObjectByType<WeatherSystem>();
+            if (safehouseManager == null) safehouseManager = SafehouseManager.Instance ?? FindFirstObjectByType<SafehouseManager>();
+            if (minimapAndWorldMap == null) minimapAndWorldMap = MinimapAndWorldMap.Instance ?? FindFirstObjectByType<MinimapAndWorldMap>();
+            if (audioManager == null) audioManager = ProceduralAudioManager.Instance ?? ProceduralAudioManager.GetOrCreate();
         }
 
         private void WireButtons()
         {
             if (openPhonePassportButton != null)
-                openPhonePassportButton.onClick.AddListener(TogglePhonePassportPanel);
+                openPhonePassportButton.onClick.AddListener(() => { PlayUiClick(); TogglePhonePassportPanel(); });
             if (closePhonePassportButton != null)
-                closePhonePassportButton.onClick.AddListener(() => SetPanelActive(phonePassportPanel, false));
+                closePhonePassportButton.onClick.AddListener(() => { PlayUiClick(); SetPanelActive(phonePassportPanel, false); });
 
             if (openShopButton != null)
-                openShopButton.onClick.AddListener(ToggleShopPanel);
+                openShopButton.onClick.AddListener(() => { PlayUiClick(); ToggleShopPanel(); });
             if (closeShopButton != null)
                 closeShopButton.onClick.AddListener(() =>
                 {
+                    PlayUiClick();
                     if (shopController != null) shopController.CloseShop();
                     else SetPanelActive(shopPanel, false);
                 });
 
+            if (openMapButton != null)
+                openMapButton.onClick.AddListener(OnOpenMapClicked);
+
             if (startRobinMissionButton != null)
-                startRobinMissionButton.onClick.AddListener(OnStartRobinMissionClicked);
+                startRobinMissionButton.onClick.AddListener(() => { PlayUiClick(); OnStartRobinMissionClicked(); });
 
             if (weatherSummerButton != null)
-                weatherSummerButton.onClick.AddListener(() => SetManualWeather(SeasonWeatherType.Summer));
+                weatherSummerButton.onClick.AddListener(() => { PlayUiClick(); SetManualWeather(SeasonWeatherType.Summer); });
             if (weatherWinterButton != null)
-                weatherWinterButton.onClick.AddListener(() => SetManualWeather(SeasonWeatherType.Winter));
+                weatherWinterButton.onClick.AddListener(() => { PlayUiClick(); SetManualWeather(SeasonWeatherType.Winter); });
             if (weatherMonsoonButton != null)
-                weatherMonsoonButton.onClick.AddListener(() => SetManualWeather(SeasonWeatherType.Monsoon));
+                weatherMonsoonButton.onClick.AddListener(() => { PlayUiClick(); SetManualWeather(SeasonWeatherType.Monsoon); });
             if (weatherAutoButton != null)
-                weatherAutoButton.onClick.AddListener(OnWeatherAutoClicked);
+                weatherAutoButton.onClick.AddListener(() => { PlayUiClick(); OnWeatherAutoClicked(); });
+
+            if (buySafehouseButton != null)
+                buySafehouseButton.onClick.AddListener(() => { PlayUiClick(); OnBuySafehouseClicked(); });
+            if (restSafehouseButton != null)
+                restSafehouseButton.onClick.AddListener(() => { PlayUiClick(); OnRestSafehouseClicked(); });
+            if (clearHeatSafehouseButton != null)
+                clearHeatSafehouseButton.onClick.AddListener(() => { PlayUiClick(); OnClearHeatSafehouseClicked(); });
+            if (spawnGarageCarButton != null)
+                spawnGarageCarButton.onClick.AddListener(() => { PlayUiClick(); OnSpawnGarageCarClicked(); });
+            if (closeSafehouseButton != null)
+                closeSafehouseButton.onClick.AddListener(() => { PlayUiClick(); SetPanelActive(safehousePanel, false); });
 
             if (bribeConfirmButton != null)
-                bribeConfirmButton.onClick.AddListener(() => SetPanelActive(bribePopupPanel, false));
+                bribeConfirmButton.onClick.AddListener(() => { PlayUiClick(); SetPanelActive(bribePopupPanel, false); });
 
             if (payBailButton != null)
-                payBailButton.onClick.AddListener(OnPayBailClicked);
+                payBailButton.onClick.AddListener(() => { PlayUiClick(); OnPayBailClicked(); });
 
             if (activateVpnButton != null)
-                activateVpnButton.onClick.AddListener(OnActivateVpnClicked);
+                activateVpnButton.onClick.AddListener(() => { PlayUiClick(); OnActivateVpnClicked(); });
             if (cancelVpnButton != null)
-                cancelVpnButton.onClick.AddListener(() => SetPanelActive(vpnEscapePanel, false));
+                cancelVpnButton.onClick.AddListener(() => { PlayUiClick(); SetPanelActive(vpnEscapePanel, false); });
 
             if (acceptRescueButton != null)
-                acceptRescueButton.onClick.AddListener(OnAcceptRescueClicked);
+                acceptRescueButton.onClick.AddListener(() => { PlayUiClick(); OnAcceptRescueClicked(); });
             if (declineRescueButton != null)
-                declineRescueButton.onClick.AddListener(OnDeclineRescueClicked);
+                declineRescueButton.onClick.AddListener(() => { PlayUiClick(); OnDeclineRescueClicked(); });
         }
 
         private void SubscribeEvents()
@@ -255,6 +291,9 @@ namespace Hurricane.UI
             {
                 weatherSystem.OnWeatherChanged += HandleWeatherChanged;
             }
+
+            SafehouseProperty.OnAnyPlayerEnteredSafehouseZone += HandleEnteredSafehouseZone;
+            SafehouseProperty.OnAnyPlayerExitedSafehouseZone += HandleExitedSafehouseZone;
         }
 
         private void UnsubscribeEvents()
@@ -314,6 +353,9 @@ namespace Hurricane.UI
             {
                 weatherSystem.OnWeatherChanged -= HandleWeatherChanged;
             }
+
+            SafehouseProperty.OnAnyPlayerEnteredSafehouseZone -= HandleEnteredSafehouseZone;
+            SafehouseProperty.OnAnyPlayerExitedSafehouseZone -= HandleExitedSafehouseZone;
         }
 
         private void HandlePhoneNumberAssigned(string _) => RefreshBadges();
@@ -330,10 +372,137 @@ namespace Hurricane.UI
         private void HandleRobinRescueFailed(string msg) => ShowToast(msg);
         private void HandleWeatherChanged(SeasonWeatherType weather) => RefreshWeatherDisplay();
 
+        private void PlayUiClick()
+        {
+            if (audioManager != null)
+            {
+                audioManager.PlayUiClick();
+            }
+        }
+
+        private void OnOpenMapClicked()
+        {
+            PlayUiClick();
+            if (minimapAndWorldMap == null)
+            {
+                minimapAndWorldMap = MinimapAndWorldMap.Instance ?? FindFirstObjectByType<MinimapAndWorldMap>();
+            }
+            minimapAndWorldMap?.ToggleWorldMap();
+        }
+
+        private void HandleEnteredSafehouseZone(SafehouseProperty safehouse)
+        {
+            _activeSafehouse = safehouse;
+            RefreshSafehousePanel();
+            SetPanelActive(safehousePanel, true);
+        }
+
+        private void HandleExitedSafehouseZone(SafehouseProperty safehouse)
+        {
+            if (_activeSafehouse == safehouse)
+            {
+                _activeSafehouse = null;
+                SetPanelActive(safehousePanel, false);
+            }
+        }
+
+        private void RefreshSafehousePanel()
+        {
+            if (_activeSafehouse == null) return;
+            if (safehouseTitleText != null)
+            {
+                safehouseTitleText.text = $"{_activeSafehouse.PropertyName} ({_activeSafehouse.CityId})";
+            }
+            if (safehouseStatusText != null)
+            {
+                safehouseStatusText.text = _activeSafehouse.IsOwned
+                    ? "STATUS: OWNED — Rest, Save, Lay Low, or Spawn Garage Car"
+                    : $"FOR SALE: ${_activeSafehouse.PurchasePrice:N0}";
+            }
+            if (buySafehouseButton != null)
+            {
+                buySafehouseButton.gameObject.SetActive(!_activeSafehouse.IsOwned);
+            }
+            if (restSafehouseButton != null)
+            {
+                restSafehouseButton.interactable = _activeSafehouse.IsOwned;
+            }
+            if (clearHeatSafehouseButton != null)
+            {
+                clearHeatSafehouseButton.interactable = _activeSafehouse.IsOwned;
+            }
+            if (spawnGarageCarButton != null)
+            {
+                spawnGarageCarButton.interactable = _activeSafehouse.IsOwned;
+            }
+        }
+
+        private void OnBuySafehouseClicked()
+        {
+            if (_activeSafehouse == null) return;
+            bool bought = safehouseManager != null
+                ? safehouseManager.TryBuySafehouse(_activeSafehouse)
+                : _activeSafehouse.TryBuy();
+            if (bought)
+            {
+                ShowToast($"Purchased {_activeSafehouse.PropertyName}!");
+                RefreshSafehousePanel();
+                minimapAndWorldMap?.RescanWorldTargets();
+            }
+            else
+            {
+                ShowToast($"Insufficient funds! Need ${_activeSafehouse.PurchasePrice:N0}.");
+            }
+        }
+
+        private void OnRestSafehouseClicked()
+        {
+            if (_activeSafehouse == null) return;
+            bool rested = safehouseManager != null
+                ? safehouseManager.RestAtSafehouse(_activeSafehouse)
+                : _activeSafehouse.RestAndSave();
+            if (rested)
+            {
+                ShowToast($"Rested at {_activeSafehouse.PropertyName}! Health 100% & Game Saved.");
+            }
+        }
+
+        private void OnClearHeatSafehouseClicked()
+        {
+            if (_activeSafehouse == null) return;
+            if (_activeSafehouse.ClearLowWantedHeat())
+            {
+                ShowToast("Laid low! 1-Star Wanted heat cleared.");
+                RefreshWantedStars();
+            }
+            else
+            {
+                ShowToast("Can only lay low when Wanted <= 1 Star (or must own home).");
+            }
+        }
+
+        private void OnSpawnGarageCarClicked()
+        {
+            if (_activeSafehouse == null) return;
+            GameObject spawned = safehouseManager != null
+                ? safehouseManager.SpawnGarageCar(_activeSafehouse)
+                : _activeSafehouse.SpawnGarageVehicle();
+            if (spawned != null)
+            {
+                ShowToast("Garage vehicle spawned outside!");
+                minimapAndWorldMap?.RescanWorldTargets();
+            }
+            else
+            {
+                ShowToast("Own this safehouse first to use the garage.");
+            }
+        }
+
         public void HideAllPopups()
         {
             SetPanelActive(phonePassportPanel, false);
             SetPanelActive(shopPanel, false);
+            SetPanelActive(safehousePanel, false);
             SetPanelActive(bribePopupPanel, false);
             SetPanelActive(jailOverlayPanel, false);
             SetPanelActive(vpnEscapePanel, false);
