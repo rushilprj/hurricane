@@ -99,6 +99,7 @@ namespace Hurricane.Editor
             var safehouseManager = CreateChildWithComponent<SafehouseManager>(managersRoot, "SafehouseManager");
             var audioManager = CreateChildWithComponent<ProceduralAudioManager>(managersRoot, "ProceduralAudioManager");
             var minimapAndWorldMap = CreateChildWithComponent<MinimapAndWorldMap>(managersRoot, "MinimapAndWorldMap");
+            var platformConfig = CreateChildWithComponent<PlatformRuntimeConfig>(managersRoot, "PlatformRuntimeConfig");
 
             var bridge = CreateChildWithComponent<HurricaneGameBridge>(managersRoot, "HurricaneGameBridge");
 
@@ -146,6 +147,7 @@ namespace Hurricane.Editor
                 safehouseManager,
                 minimapAndWorldMap,
                 audioManager,
+                platformConfig,
                 out MobileTouchHUD mobileTouchHud,
                 out HurricaneHUDController hudController);
 
@@ -1098,6 +1100,7 @@ namespace Hurricane.Editor
             SafehouseManager safehouseManager,
             MinimapAndWorldMap minimapAndWorldMap,
             ProceduralAudioManager audioManager,
+            PlatformRuntimeConfig platformConfig,
             out MobileTouchHUD mobileTouchHud,
             out HurricaneHUDController hudController)
         {
@@ -1184,7 +1187,9 @@ namespace Hurricane.Editor
             TMP_Text vpnBadge = CreateUIText("VpnBadgeText", topBar.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-340f, 22f), new Vector2(130f, 30f), "VPN: OFF", 18, Color.magenta, TextAlignmentOptions.Right);
 
             // Top-Right Quick Buttons
-            Button openMapBtn = CreateUIButton("OpenMapBtn", topBar.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-385f, 0f), new Vector2(120f, 58f), "MAP (M)", new Color(0.28f, 0.38f, 0.55f, 0.95f));
+            Button toggleTouchPcBtn = CreateUIButton("ToggleTouchPcBtn", topBar.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-340f, -18f), new Vector2(115f, 34f), "TOUCH / PC", new Color(0.25f, 0.3f, 0.4f, 0.95f));
+            TMP_Text toggleTouchPcLabel = toggleTouchPcBtn.GetComponentInChildren<TMP_Text>();
+            Button openMapBtn = CreateUIButton("OpenMapBtn", topBar.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-385f, 18f), new Vector2(120f, 40f), "MAP (M)", new Color(0.28f, 0.38f, 0.55f, 0.95f));
             Button openPhoneBtn = CreateUIButton("OpenPhonePassportBtn", topBar.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-240f, 0f), new Vector2(135f, 58f), "PHONE / ID", new Color(0.15f, 0.45f, 0.75f, 0.95f));
             Button openShopBtn = CreateUIButton("OpenShopBtn", topBar.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-90f, 0f), new Vector2(130f, 58f), "SHOP", new Color(0.2f, 0.65f, 0.35f, 0.95f));
 
@@ -1315,6 +1320,8 @@ namespace Hurricane.Editor
             SetSerializedObjectRef(hudController, "safehouseManager", safehouseManager);
             SetSerializedObjectRef(hudController, "minimapAndWorldMap", minimapAndWorldMap);
             SetSerializedObjectRef(hudController, "audioManager", audioManager);
+            SetSerializedObjectRef(hudController, "mobileTouchHud", mobileTouchHud);
+            SetSerializedObjectRef(hudController, "platformConfig", platformConfig);
 
             SetSerializedObjectRef(hudController, "cashText", cashText);
             SetSerializedObjectRef(hudController, "cityThreatText", cityThreatText);
@@ -1328,6 +1335,8 @@ namespace Hurricane.Editor
             SetSerializedObjectRef(hudController, "openPhonePassportButton", openPhoneBtn);
             SetSerializedObjectRef(hudController, "openShopButton", openShopBtn);
             SetSerializedObjectRef(hudController, "openMapButton", openMapBtn);
+            SetSerializedObjectRef(hudController, "toggleTouchPcButton", toggleTouchPcBtn);
+            SetSerializedObjectRef(hudController, "toggleTouchPcLabel", toggleTouchPcLabel);
             SetSerializedObjectRef(hudController, "startRobinMissionButton", startRobinBtn);
 
             SetSerializedObjectRef(hudController, "weatherStatusText", weatherStatusText);

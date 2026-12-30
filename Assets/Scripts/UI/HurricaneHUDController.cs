@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using Hurricane.Audio;
+using Hurricane.Core;
 using Hurricane.Missions;
 using Hurricane.Police;
 using Hurricane.World;
@@ -16,7 +17,7 @@ namespace Hurricane.UI
     /// - Phone & Passport Setup Panel
     /// - Shop Panel
     /// - Safehouse Action Panel (Buy / Rest & Heal / Clear 1-Star Heat / Spawn Garage Car)
-    /// - World Map Toggle Button
+    /// - World Map Toggle Button & Touch/PC Control Toggle
     /// - Small Town Bribe Popup
     /// - Galaxy City Jail Overlay (countdown + Pay Bail)
     /// - 5-Star Border VPN Escape Prompt ($300 VPN)
@@ -40,6 +41,8 @@ namespace Hurricane.UI
         [SerializeField] private SafehouseManager safehouseManager;
         [SerializeField] private MinimapAndWorldMap minimapAndWorldMap;
         [SerializeField] private ProceduralAudioManager audioManager;
+        [SerializeField] private MobileTouchHUD mobileTouchHud;
+        [SerializeField] private PlatformRuntimeConfig platformConfig;
 
         [Header("Top HUD Bar")]
         [SerializeField] private TMP_Text cashText;
@@ -57,6 +60,8 @@ namespace Hurricane.UI
         [SerializeField] private Button openPhonePassportButton;
         [SerializeField] private Button openShopButton;
         [SerializeField] private Button openMapButton;
+        [SerializeField] private Button toggleTouchPcButton;
+        [SerializeField] private TMP_Text toggleTouchPcLabel;
         [SerializeField] private Button startRobinMissionButton;
 
         [Header("Weather HUD Controls")]
@@ -164,6 +169,8 @@ namespace Hurricane.UI
             if (safehouseManager == null) safehouseManager = SafehouseManager.Instance ?? FindFirstObjectByType<SafehouseManager>();
             if (minimapAndWorldMap == null) minimapAndWorldMap = MinimapAndWorldMap.Instance ?? FindFirstObjectByType<MinimapAndWorldMap>();
             if (audioManager == null) audioManager = ProceduralAudioManager.Instance ?? ProceduralAudioManager.GetOrCreate();
+            if (mobileTouchHud == null) mobileTouchHud = MobileTouchHUD.Instance ?? FindFirstObjectByType<MobileTouchHUD>();
+            if (platformConfig == null) platformConfig = PlatformRuntimeConfig.Instance ?? PlatformRuntimeConfig.GetOrCreate();
         }
 
         private void WireButtons()
@@ -172,6 +179,9 @@ namespace Hurricane.UI
                 openPhonePassportButton.onClick.AddListener(() => { PlayUiClick(); TogglePhonePassportPanel(); });
             if (closePhonePassportButton != null)
                 closePhonePassportButton.onClick.AddListener(() => { PlayUiClick(); SetPanelActive(phonePassportPanel, false); });
+
+            if (toggleTouchPcButton != null)
+                toggleTouchPcButton.onClick.AddListener(OnToggleTouchPcClicked);
 
             if (openShopButton != null)
                 openShopButton.onClick.AddListener(() => { PlayUiClick(); ToggleShopPanel(); });
@@ -519,6 +529,38 @@ namespace Hurricane.UI
             RefreshWeaponDisplay();
             RefreshRobinTracker();
             RefreshWeatherDisplay();
+            RefreshTouchPcLabel();
+        }
+
+        private void OnToggleTouchPcClicked()
+        {
+            PlayUiClick();
+            if (mobileTouchHud == null) mobileTouchHud = MobileTouchHUD.Instance ?? FindFirstObjectByType<MobileTouchHUD>();
+            if (platformConfig == null) platformConfig = PlatformRuntimeConfig.Instance ?? PlatformRuntimeConfig.GetOrCreate();
+
+            if (mobileTouchHud != null)
+            {
+                mobileTouchHud.ToggleTouchHud();
+                if (platformConfig != null)
+                {
+                    platformConfig.SetUseTouchControls(mobileTouchHud.IsTouchHudVisible);
+                }
+            }
+            else if (platformConfig != null)
+            {
+                platformConfig.ToggleTouchControls();
+            }
+
+            RefreshTouchPcLabel();
+            bool isTouch = mobileTouchHud != null ? mobileTouchHud.IsTouchHudVisible : (platformConfig != null && platformConfig.UseTouchControls);
+            ShowToast(isTouch ? "Controls: TOUCH HUD" : "Controls: PC KEYBOARD / MOUSE");
+        }
+
+        private void RefreshTouchPcLabel()
+        {
+            if (toggleTouchPcLabel == null) return;
+            bool isTouch = mobileTouchHud != null ? mobileTouchHud.IsTouchHudVisible : (platformConfig != null && platformConfig.UseTouchControls);
+            toggleTouchPcLabel.text = isTouch ? "TOUCH" : "PC";
         }
 
         private void RefreshWeatherDisplay()

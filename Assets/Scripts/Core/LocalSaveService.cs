@@ -51,11 +51,14 @@ public class LocalSaveService : IRegistryService
 
     public bool HasSaveFile()
     {
-        return File.Exists(_saveFilePath) || PlayerPrefs.HasKey(PrefSaveJsonFallback);
+#if !UNITY_WEBGL || UNITY_EDITOR
+        if (File.Exists(_saveFilePath)) return true;
+#endif
+        return PlayerPrefs.HasKey(PrefSaveJsonFallback);
     }
 
     /// <summary>
-    /// Saves GameSaveData to JSON file and mirrors key fields to PlayerPrefs.
+    /// Saves GameSaveData to JSON file (on Android/Standalone/Editor) and mirrors key fields to PlayerPrefs (all platforms + WebGL IndexedDB).
     /// </summary>
     public void Save(GameSaveData data)
     {
@@ -66,6 +69,7 @@ public class LocalSaveService : IRegistryService
 
         string json = JsonUtility.ToJson(data, true);
 
+#if !UNITY_WEBGL || UNITY_EDITOR
         try
         {
             string dir = Path.GetDirectoryName(_saveFilePath);
@@ -79,8 +83,9 @@ public class LocalSaveService : IRegistryService
         {
             Debug.LogWarning($"[LocalSaveService] Failed writing save file '{_saveFilePath}': {ex.Message}");
         }
+#endif
 
-        // Mirror to PlayerPrefs for LoginManager.cs compatibility & WebGL/fallback safety
+        // Mirror to PlayerPrefs for LoginManager.cs compatibility & WebGL IndexedDB persistence
         PlayerPrefs.SetString(PrefSaveJsonFallback, json);
         PlayerPrefs.SetString(PrefPlayerName, data.playerName);
         PlayerPrefs.SetInt(PrefPlayerCash, data.cash);
@@ -95,12 +100,13 @@ public class LocalSaveService : IRegistryService
     }
 
     /// <summary>
-    /// Loads GameSaveData from JSON file (falling back to PlayerPrefs) and syncs with LoginManager's PlayerName key.
+    /// Loads GameSaveData from JSON file (on Android/Standalone/Editor) or PlayerPrefs (WebGL/fallback) and syncs with LoginManager's PlayerName key.
     /// </summary>
     public GameSaveData Load(string defaultPlayerName = "Guest", int defaultCash = 2000)
     {
         GameSaveData data = null;
 
+#if !UNITY_WEBGL || UNITY_EDITOR
         try
         {
             if (File.Exists(_saveFilePath))
@@ -116,6 +122,7 @@ public class LocalSaveService : IRegistryService
         {
             Debug.LogWarning($"[LocalSaveService] Failed reading save file '{_saveFilePath}': {ex.Message}");
         }
+#endif
 
         if (data == null && PlayerPrefs.HasKey(PrefSaveJsonFallback))
         {
@@ -181,6 +188,7 @@ public class LocalSaveService : IRegistryService
     /// </summary>
     public void DeleteSave()
     {
+#if !UNITY_WEBGL || UNITY_EDITOR
         try
         {
             if (File.Exists(_saveFilePath))
@@ -192,6 +200,7 @@ public class LocalSaveService : IRegistryService
         {
             Debug.LogWarning($"[LocalSaveService] Failed deleting save file: {ex.Message}");
         }
+#endif
 
         PlayerPrefs.DeleteKey(PrefSaveJsonFallback);
         PlayerPrefs.DeleteKey(PrefPlayerCash);
@@ -438,6 +447,7 @@ public class LocalSaveService : IRegistryService
         if (_registryCache != null) return _registryCache;
 
         LocalRegistryData reg = null;
+#if !UNITY_WEBGL || UNITY_EDITOR
         try
         {
             if (File.Exists(_registryFilePath))
@@ -453,6 +463,7 @@ public class LocalSaveService : IRegistryService
         {
             Debug.LogWarning($"[LocalSaveService] Failed reading registry file: {ex.Message}");
         }
+#endif
 
         if (reg == null && PlayerPrefs.HasKey(PrefRegistryJsonFallback))
         {
@@ -478,6 +489,7 @@ public class LocalSaveService : IRegistryService
         _registryCache = reg;
         string json = JsonUtility.ToJson(reg, true);
 
+#if !UNITY_WEBGL || UNITY_EDITOR
         try
         {
             string dir = Path.GetDirectoryName(_registryFilePath);
@@ -491,6 +503,7 @@ public class LocalSaveService : IRegistryService
         {
             Debug.LogWarning($"[LocalSaveService] Failed writing registry file: {ex.Message}");
         }
+#endif
 
         PlayerPrefs.SetString(PrefRegistryJsonFallback, json);
         PlayerPrefs.Save();

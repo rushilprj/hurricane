@@ -20,7 +20,7 @@ public class MobileTouchHUD : MonoBehaviour
 
     [Header("Mobile HUD Root & Visibility")]
     [SerializeField] private GameObject touchHudRoot;
-    [SerializeField] private bool autoHideOnDesktop = false;
+    [SerializeField] private bool autoHideOnDesktop = true;
     [SerializeField] private bool forceShowMobileHUD = false;
 
     [Header("Mobile Touch Controls")]
@@ -60,8 +60,10 @@ public class MobileTouchHUD : MonoBehaviour
     private bool _mobileJumpPressedFrame;
     private bool _mobileSprintToggled;
     private Vector2 _touchLookDelta;
+    private bool _isTouchHudVisible;
 
     // Public Combined Input Properties
+    public bool IsTouchHudVisible => touchHudRoot != null ? touchHudRoot.activeSelf : _isTouchHudVisible;
     public Vector2 MoveInput { get; private set; }
     public Vector2 LookInput { get; private set; }
     public bool IsSprinting { get; private set; }
@@ -90,6 +92,11 @@ public class MobileTouchHUD : MonoBehaviour
 
         InitializeInputActions();
         InitializeMobileButtons();
+        UpdateHudVisibility();
+    }
+
+    private void Start()
+    {
         UpdateHudVisibility();
     }
 
@@ -257,54 +264,60 @@ public class MobileTouchHUD : MonoBehaviour
 
     private void UpdateHudVisibility()
     {
-        if (touchHudRoot == null) return;
-
         if (forceShowMobileHUD)
         {
-            touchHudRoot.SetActive(true);
+            SetTouchHudVisible(true);
             return;
         }
 
         if (autoHideOnDesktop)
-            touchHudRoot.SetActive(Application.isMobilePlatform);
+            SetTouchHudVisible(Application.isMobilePlatform);
+        else
+            SetTouchHudVisible(true);
     }
 
     private void Update()
     {
         // 1. Move (PC + VirtualJoystick)
         Vector2 pcMove = _moveAction != null ? _moveAction.ReadValue<Vector2>() : Vector2.zero;
-        Vector2 joyMove = moveJoystick != null ? moveJoystick.InputVector : Vector2.zero;
+        Vector2 joyMove = (IsTouchHudVisible && moveJoystick != null) ? moveJoystick.InputVector : Vector2.zero;
         Vector2 combinedMove = pcMove + joyMove;
         if (combinedMove.sqrMagnitude > 1f)
             combinedMove.Normalize();
         MoveInput = combinedMove;
 
         // 2. Look (PC Mouse/Gamepad + TouchLookZone or LookJoystick)
-        // Avoid double-counting touch drag when dragging over UI controls
+        // Avoid double-counting touch drag when TouchLookZone handles touch input or dragging over HUD controls
+        bool usingTouch = Touchscreen.current != null && Touchscreen.current.primaryTouch.press.isPressed;
         Vector2 pcLook = Vector2.zero;
         if (_lookAction != null)
         {
-            bool usingTouch = Touchscreen.current != null && Touchscreen.current.primaryTouch.press.isPressed;
-            if (!usingTouch || !IsPointerOverHudControl())
+            bool skipTouchPointerDelta = usingTouch && (IsPointerOverHudControl() || (IsTouchHudVisible && touchLookZone != null));
+            if (!skipTouchPointerDelta)
                 pcLook = _lookAction.ReadValue<Vector2>();
         }
 
-        Vector2 touchJoyLook = lookJoystick != null ? lookJoystick.InputVector * 12f : Vector2.zero;
-        Vector2 touchZoneLook = _touchLookDelta * touchLookSensitivity;
+        Vector2 touchJoyLook = (IsTouchHudVisible && lookJoystick != null) ? lookJoystick.InputVector * 12f : Vector2.zero;
+        Vector2 touchZoneLook = IsTouchHudVisible ? _touchLookDelta * touchLookSensitivity : Vector2.zero;
         LookInput = pcLook + touchJoyLook + touchZoneLook;
         _touchLookDelta = Vector2.zero;
 
         // 3. Sprint (Hold on PC or Hold/Toggle on Mobile)
         bool pcSprint = _sprintAction != null && _sprintAction.IsPressed();
-        bool mobileSprintHeld = _sprintHold != null && _sprintHold.IsHeld;
-        IsSprinting = pcSprint || mobileSprintHeld || _mobileSprintToggled;
+        bool mobileSprintHeld = IsTouchHudVisible && _sprintHold != null && _sprintHold.IsHeld;
+        IsSprinting = pcSprint || mobileSprintHeld || (IsTouchHudVisible && _mobileSprintToggled);
 
-        // 4. Fire
-        bool pcFireHeld = _attackAction != null && _attackAction.IsPressed();
-        bool mobileFireHeld = _fireHold != null && _fireHold.IsHeld;
+        // 4. Fire (prevent <Touchscreen>/primaryTouch/tap from firing when Touch HUD is active or pointer is over UI)
+        bool pointerOverUi = EventSystem.current != null && (usingTouch
+            ? EventSystem.current.IsPointerOverGameObject(Touchscreen.current.primaryTouch.touchId.ReadValue())
+            : EventSystem.current.IsPointerOverGameObject());
+        bool allowPcAttack = !usingTouch && !pointerOverUi;
+
+        bool pcFireHeld = allowPcAttack && _attackAction != null && _attackAction.IsPressed();
+        bool mobileFireHeld = IsTouchHudVisible && _fireHold != null && _fireHold.IsHeld;
         IsFiring = pcFireHeld || mobileFireHeld;
 
-        bool pcFireDown = _attackAction != null && _attackAction.WasPressedThisFrame();
+        bool pcFireDown = allowPcAttack && _attackAction != null && _attackAction.WasPressedThisFrame();
         FirePressedThisFrame = pcFireDown || _mobileFirePressedFrame;
         if (FirePressedThisFrame) OnFirePressed?.Invoke();
 
@@ -340,10 +353,29 @@ public class MobileTouchHUD : MonoBehaviour
         _mobileSprintToggled = !_mobileSprintToggled;
     }
 
+    public void ToggleTouchHud()
+    {
+        SetTouchHudVisible(!IsTouchHudVisible);
+    }
+
     public void SetTouchHudVisible(bool visible)
     {
+        _isTouchHudVisible = visible;
         if (touchHudRoot != null)
             touchHudRoot.SetActive(visible);
+
+        if (!visible)
+        {
+            moveJoystick?.ResetJoystick();
+            lookJoystick?.ResetJoystick();
+            _touchLookDelta = Vector2.zero;
+            _mobileSprintToggled = false;
+            _mobileFirePressedFrame = false;
+            _mobileInteractPressedFrame = false;
+            _mobileNextWeaponPressedFrame = false;
+            _mobilePrevWeaponPressedFrame = false;
+            _mobileJumpPressedFrame = false;
+        }
     }
 
     public void SetVehicleMode(bool inVehicle)

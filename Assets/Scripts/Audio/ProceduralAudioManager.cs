@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace Hurricane.Audio
 {
     /// <summary>
     /// Singleton procedural audio synthesizer that generates all SFX and looping audio clips
-    /// at runtime with zero external audio asset dependencies.
+    /// at runtime with zero external audio asset dependencies (WebGL single-thread safe, no OnAudioFilterRead).
     /// </summary>
     [DisallowMultipleComponent]
     public class ProceduralAudioManager : MonoBehaviour
@@ -44,6 +45,9 @@ namespace Hurricane.Audio
         private bool _inVehicle;
         private float _targetEngineVolume;
         private float _targetEnginePitch = 0.8f;
+        private bool _webGLAudioUnlocked;
+
+        public bool IsAudioUnlocked => _webGLAudioUnlocked;
 
         /// <summary>
         /// Returns the active ProceduralAudioManager instance, or creates one automatically if none exists.
@@ -77,12 +81,23 @@ namespace Hurricane.Audio
                 DontDestroyOnLoad(gameObject);
             }
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+            _webGLAudioUnlocked = false;
+#else
+            _webGLAudioUnlocked = true;
+#endif
+
             InitializeAudioSources();
             SynthesizeAllClips();
         }
 
         private void Update()
         {
+            if (!_webGLAudioUnlocked && HasUserGestureThisFrame())
+            {
+                EnsureWebGLAudioUnlocked();
+            }
+
             UpdateContinuousSources(Time.deltaTime);
         }
 
@@ -107,6 +122,57 @@ namespace Hurricane.Audio
         public void SetMasterVolume(float volume) => masterVolume = Mathf.Clamp01(volume);
         public void SetSfxVolume(float volume) => sfxVolume = Mathf.Clamp01(volume);
         public void SetMuted(bool muted) => isMuted = muted;
+
+        /// <summary>
+        /// Unlocks browser WebAudio on the first user gesture so looping engine/siren AudioSources
+        /// are not muted by WebGL autoplay policies.
+        /// </summary>
+        public void EnsureWebGLAudioUnlocked()
+        {
+            if (_webGLAudioUnlocked) return;
+            _webGLAudioUnlocked = true;
+
+            if (AudioListener.pause)
+            {
+                AudioListener.pause = false;
+            }
+
+            // Trigger a zero-volume one-shot inside the user gesture to resume WebAudio context
+            if (_uiClickClip != null)
+            {
+                AudioSource src = GetNextPoolSource();
+                if (src != null)
+                {
+                    src.PlayOneShot(_uiClickClip, 0f);
+                }
+            }
+
+            // Re-start active looping sources so the browser begins outputting them post-unlock
+            if (_sirenActive && !isMuted && _sirenSource != null && _sirenClip != null)
+            {
+                _sirenSource.Stop();
+                _sirenSource.clip = _sirenClip;
+                _sirenSource.Play();
+            }
+
+            if (_inVehicle && !isMuted && _engineSource != null && _engineClip != null)
+            {
+                _engineSource.Stop();
+                _engineSource.clip = _engineClip;
+                _engineSource.Play();
+            }
+        }
+
+        private static bool HasUserGestureThisFrame()
+        {
+            if (Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame)
+                return true;
+            if (Pointer.current != null && Pointer.current.press.wasPressedThisFrame)
+                return true;
+            if (Touchscreen.current != null && Touchscreen.current.primaryTouch.press.wasPressedThisFrame)
+                return true;
+            return false;
+        }
 
         public void PlayPistolShot() => PlayOneShot2D(_pistolClip, 0.72f, UnityEngine.Random.Range(0.95f, 1.06f));
         public void PlayPistolShot(Vector3 position) => PlayOneShot3D(_pistolClip, position, 0.8f, UnityEngine.Random.Range(0.95f, 1.06f), 45f);
