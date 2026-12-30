@@ -608,11 +608,21 @@
             };
         }
 
+        function setEnvironmentIntensity(intensity = 1.0) {
+            _registry.forEach(function (entry) {
+                if (entry.material) {
+                    entry.material.envMapIntensity = intensity;
+                    entry.material.needsUpdate = true;
+                }
+            });
+        }
+
         return {
             TYPES,
             createMaterialSet,
             generateAll,
-            applyWeatherToMaterials
+            applyWeatherToMaterials,
+            setEnvironmentIntensity
         };
     })();
 
@@ -1113,12 +1123,43 @@
                 }
             }
 
+            let pathTracingEnabled = false;
+
+            function setPathTracingMode(enabled) {
+                pathTracingEnabled = !!enabled;
+                ProceduralPBR.setEnvironmentIntensity(pathTracingEnabled ? 1.65 : 1.0);
+                if (renderer) {
+                    const baseExp = currentSeason === 'summer' ? 1.14 : (currentSeason === 'winter' ? 1.06 : 0.94);
+                    renderer.toneMappingExposure = pathTracingEnabled ? baseExp * 1.18 : baseExp;
+                    if (renderer.shadowMap) {
+                        renderer.shadowMap.enabled = true;
+                        renderer.shadowMap.autoUpdate = true;
+                    }
+                }
+                if (scene) {
+                    scene.traverse(function (obj) {
+                        if (obj.isHemisphereLight) {
+                            if (obj.userData.baseIntensity === undefined) obj.userData.baseIntensity = obj.intensity;
+                            obj.intensity = obj.userData.baseIntensity * (pathTracingEnabled ? 1.45 : 1.0);
+                        } else if (obj.isDirectionalLight) {
+                            if (obj.userData.baseIntensity === undefined) obj.userData.baseIntensity = obj.intensity;
+                            obj.intensity = obj.userData.baseIntensity * (pathTracingEnabled ? 1.18 : 1.0);
+                        }
+                    });
+                }
+                if (gradeEl) {
+                    gradeEl.style.filter = pathTracingEnabled ? 'contrast(1.06) saturate(1.10)' : '';
+                }
+            }
+
             updateSeasonVolumetrics(currentSeason, 0.0022, 0);
 
             return {
                 createVolumetricBeam,
                 setMotionBlur,
                 updateSeasonVolumetrics,
+                setPathTracingMode,
+                isPathTracingMode: () => pathTracingEnabled,
                 update
             };
         }
@@ -1128,10 +1169,277 @@
         };
     })();
 
+    // =========================================================================
+    // 5. EnvironmentMap: PMREMGenerator HDRI IBL from Procedural Sky Dome
+    // =========================================================================
+    const EnvironmentMap = (function () {
+        let _pmremGenerator = null;
+        let _currentEnvRT = null;
+
+        function updateEnvironmentMap(renderer, skyScene, targetScene) {
+            const THREE = global.THREE;
+            if (!renderer || !skyScene || typeof THREE.PMREMGenerator !== 'function') return null;
+
+            if (!_pmremGenerator) {
+                _pmremGenerator = new THREE.PMREMGenerator(renderer);
+                if (typeof _pmremGenerator.compileEquirectangularShader === 'function') {
+                    _pmremGenerator.compileEquirectangularShader();
+                }
+            }
+
+            const prevRT = _currentEnvRT;
+            _currentEnvRT = _pmremGenerator.fromScene(skyScene, 0.04);
+            if (prevRT && prevRT.dispose) {
+                prevRT.dispose();
+            }
+
+            const dest = targetScene || skyScene;
+            if (dest && _currentEnvRT && _currentEnvRT.texture) {
+                dest.environment = _currentEnvRT.texture;
+            }
+            return _currentEnvRT ? _currentEnvRT.texture : null;
+        }
+
+        function dispose() {
+            if (_currentEnvRT && _currentEnvRT.dispose) _currentEnvRT.dispose();
+            if (_pmremGenerator && _pmremGenerator.dispose) _pmremGenerator.dispose();
+            _currentEnvRT = null;
+            _pmremGenerator = null;
+        }
+
+        return {
+            updateEnvironmentMap,
+            dispose
+        };
+    })();
+
+    // =========================================================================
+    // 6. PlanarReflection: Mirrored PerspectiveCamera + WebGLRenderTarget
+    // =========================================================================
+    const PlanarReflection = (function () {
+        function createPlanarReflection(width = 512, height = 512, yPos = 0) {
+            const THREE = global.THREE;
+            const renderTarget = new THREE.WebGLRenderTarget(width, height, {
+                minFilter: THREE.LinearFilter,
+                magFilter: THREE.LinearFilter,
+                format: THREE.RGBAFormat,
+                depthBuffer: true
+            });
+            const mirrorCamera = new THREE.PerspectiveCamera(60, width / height, 0.2, 600);
+            const textureMatrix = new THREE.Matrix4();
+            const biasMatrix = new THREE.Matrix4().set(
+                0.5, 0.0, 0.0, 0.5,
+                0.0, 0.5, 0.0, 0.5,
+                0.0, 0.0, 0.5, 0.5,
+                0.0, 0.0, 0.0, 1.0
+            );
+            const lookTarget = new THREE.Vector3();
+            const forward = new THREE.Vector3();
+            let planeY = yPos;
+
+            function render(renderer, scene, mainCam, waterMesh) {
+                if (!renderer || !scene || !mainCam) return;
+
+                const prevVis = waterMesh ? waterMesh.visible : false;
+                if (waterMesh) waterMesh.visible = false;
+
+                mirrorCamera.fov = mainCam.fov;
+                mirrorCamera.aspect = mainCam.aspect;
+                mirrorCamera.near = mainCam.near;
+                mirrorCamera.far = mainCam.far;
+                mirrorCamera.updateProjectionMatrix();
+
+                mirrorCamera.position.set(
+                    mainCam.position.x,
+                    2 * planeY - mainCam.position.y,
+                    mainCam.position.z
+                );
+
+                mainCam.getWorldDirection(forward);
+                lookTarget.set(
+                    mainCam.position.x + forward.x * 20,
+                    2 * planeY - (mainCam.position.y + forward.y * 20),
+                    mainCam.position.z + forward.z * 20
+                );
+                mirrorCamera.up.set(0, 1, 0);
+                mirrorCamera.lookAt(lookTarget);
+                mirrorCamera.updateMatrixWorld();
+
+                textureMatrix.copy(biasMatrix);
+                textureMatrix.multiply(mirrorCamera.projectionMatrix);
+                textureMatrix.multiply(mirrorCamera.matrixWorldInverse);
+
+                const prevTarget = renderer.getRenderTarget();
+                renderer.setRenderTarget(renderTarget);
+                renderer.clear();
+                renderer.render(scene, mirrorCamera);
+                renderer.setRenderTarget(prevTarget);
+
+                if (waterMesh) waterMesh.visible = prevVis;
+            }
+
+            return {
+                renderTarget,
+                mirrorCamera,
+                textureMatrix,
+                setY: (y) => { planeY = y; },
+                render
+            };
+        }
+
+        return {
+            createPlanarReflection
+        };
+    })();
+
+    // =========================================================================
+    // 7. WaterShader: Animated Normal Waves + Fresnel + Planar Reflection + Foam
+    // =========================================================================
+    const WaterShader = (function () {
+        const WATER_VERT = `
+            uniform mat4 uTextureMatrix;
+            uniform float uTime;
+            varying vec4 vReflCoord;
+            varying vec3 vWorldPos;
+            varying vec2 vUv;
+
+            void main() {
+                vUv = uv;
+                vec3 pos = position;
+                vec4 worldPos = modelMatrix * vec4(pos, 1.0);
+                worldPos.y += sin(worldPos.x * 0.4 + uTime * 1.5) * cos(worldPos.z * 0.35 + uTime * 1.2) * 0.04;
+                vWorldPos = worldPos.xyz;
+                vReflCoord = uTextureMatrix * worldPos;
+                gl_Position = projectionMatrix * viewMatrix * worldPos;
+            }
+        `;
+
+        const WATER_FRAG = `
+            uniform sampler2D uReflectionMap;
+            uniform float uHasPlanarRef;
+            uniform float uTime;
+            uniform vec3 uSunDir;
+            uniform vec3 uSunColor;
+            uniform vec3 uShallowColor;
+            uniform vec3 uDeepColor;
+            uniform vec3 uSkyColor;
+            uniform vec3 uFogColor;
+            uniform float uFogDensity;
+
+            varying vec4 vReflCoord;
+            varying vec3 vWorldPos;
+            varying vec2 vUv;
+
+            float waveHeight(vec2 p, float t) {
+                float w1 = sin(p.x * 0.55 + t * 1.4) * cos(p.y * 0.45 - t * 1.1);
+                float w2 = sin((p.x + p.y) * 0.9 - t * 1.8) * 0.5;
+                float w3 = cos((p.x * 1.7 - p.y * 1.3) + t * 2.3) * 0.25;
+                return (w1 + w2 + w3) * 0.35;
+            }
+
+            vec3 computeWaveNormal(vec2 p, float t) {
+                float e = 0.12;
+                float hL = waveHeight(p - vec2(e, 0.0), t);
+                float hR = waveHeight(p + vec2(e, 0.0), t);
+                float hD = waveHeight(p - vec2(0.0, e), t);
+                float hU = waveHeight(p + vec2(0.0, e), t);
+                return normalize(vec3(hL - hR, 2.0 * e * 3.2, hD - hU));
+            }
+
+            void main() {
+                vec3 N = computeWaveNormal(vWorldPos.xz, uTime);
+                vec3 V = normalize(cameraPosition - vWorldPos);
+                float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.4);
+                fresnel = clamp(0.10 + 0.90 * fresnel, 0.0, 1.0);
+
+                vec3 baseWater = mix(uDeepColor, uShallowColor, fresnel * 0.45 + 0.25);
+
+                vec3 reflColor = uSkyColor;
+                if (uHasPlanarRef > 0.5 && vReflCoord.w > 0.001) {
+                    vec2 projUv = vReflCoord.xy / vReflCoord.w;
+                    projUv += N.xz * 0.045;
+                    projUv = clamp(projUv, 0.002, 0.998);
+                    vec3 planar = texture2D(uReflectionMap, projUv).rgb;
+                    reflColor = mix(uSkyColor, planar, 0.88);
+                }
+
+                vec3 L = normalize(uSunDir);
+                vec3 H = normalize(L + V);
+                float spec = pow(max(dot(N, H), 0.0), 160.0) * 1.45;
+                vec3 specCol = uSunColor * spec;
+
+                // Edge/shoreline & crest foam
+                float edgeDist = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
+                float shoreFoam = 1.0 - smoothstep(0.0, 0.06, edgeDist);
+                float crestFoam = smoothstep(0.38, 0.62, waveHeight(vWorldPos.xz * 1.6, uTime));
+                float foam = clamp(shoreFoam * 0.85 + crestFoam * 0.22, 0.0, 1.0);
+
+                vec3 col = mix(baseWater, reflColor, fresnel) + specCol;
+                col = mix(col, vec3(0.92, 0.96, 1.0), foam * 0.75);
+
+                float dist = length(cameraPosition - vWorldPos);
+                float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+                col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
+
+                gl_FragColor = vec4(col, clamp(0.76 + fresnel * 0.22 + foam * 0.15, 0.0, 0.97));
+            }
+        `;
+
+        function createWaterMesh(width = 80, depth = 80, yPos = 0, planarRef = null) {
+            const THREE = global.THREE;
+            const geo = new THREE.PlaneGeometry(width, depth, 24, 24);
+            geo.rotateX(-Math.PI / 2);
+
+            const uniforms = {
+                uReflectionMap: { value: planarRef ? planarRef.renderTarget.texture : null },
+                uTextureMatrix: { value: planarRef ? planarRef.textureMatrix : new THREE.Matrix4() },
+                uHasPlanarRef: { value: planarRef ? 1.0 : 0.0 },
+                uTime: { value: 0 },
+                uSunDir: { value: new THREE.Vector3(0.35, 0.72, 0.58).normalize() },
+                uSunColor: { value: new THREE.Color(0xfff0d1) },
+                uShallowColor: { value: new THREE.Color(0x147085) },
+                uDeepColor: { value: new THREE.Color(0x052438) },
+                uSkyColor: { value: new THREE.Color(0x78addb) },
+                uFogColor: { value: new THREE.Color(0x9ec8eb) },
+                uFogDensity: { value: 0.002 }
+            };
+
+            const mat = new THREE.ShaderMaterial({
+                vertexShader: WATER_VERT,
+                fragmentShader: WATER_FRAG,
+                uniforms: uniforms,
+                transparent: true,
+                depthWrite: false
+            });
+
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.set(0, yPos, 0);
+            mesh.name = 'HurricaneWaterMesh';
+
+            mesh.userData.updateWater = function (dt, sunDir, sunColor, skyColor, fogColor, fogDensity) {
+                uniforms.uTime.value += dt;
+                if (sunDir) uniforms.uSunDir.value.copy(sunDir).normalize();
+                if (sunColor) uniforms.uSunColor.value.copy(sunColor);
+                if (skyColor) uniforms.uSkyColor.value.copy(skyColor);
+                if (fogColor) uniforms.uFogColor.value.copy(fogColor);
+                if (typeof fogDensity === 'number') uniforms.uFogDensity.value = fogDensity;
+            };
+
+            return mesh;
+        }
+
+        return {
+            createWaterMesh
+        };
+    })();
+
     HurricaneWeb.Graphics = {
         ProceduralNoise,
         ProceduralPBR,
         ProceduralHDRISky,
-        CinematicPostAndVolumetrics
+        CinematicPostAndVolumetrics,
+        EnvironmentMap,
+        PlanarReflection,
+        WaterShader
     };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -88,10 +88,18 @@
         // Subtle rolling hills outside the main highway corridor
         const distFromRoad = Math.max(0, Math.abs(vx) - 24);
         const hillFactor = Math.min(1, distFromRoad / 55);
-        const undulation =
+        let undulation =
           (Math.sin(vx * 0.045) * Math.cos(wz * 0.038) * 1.4 +
             Math.sin(vx * 0.11 + wz * 0.09) * 0.35) *
           hillFactor;
+
+        // Carve East-West river canal bed at z = 94..116 (center z = 105)
+        const canalDistZ = Math.abs(wz - 105);
+        if (canalDistZ < 12.5) {
+          const bankT = 1 - Math.min(1, Math.max(0, (canalDistZ - 7.5) / 5.0));
+          const smoothBank = bankT * bankT * (3 - 2 * bankT);
+          undulation = undulation * (1 - smoothBank) - 2.4 * smoothBank;
+        }
 
         posAttr.setZ(i, undulation);
         this.baseHeights[i] = undulation;
@@ -99,10 +107,14 @@
         const noiseT = 0.5 + 0.5 * Math.sin(vx * 0.18 + wz * 0.13);
         tmp.copy(grassA).lerp(grassB, noiseT);
 
-        // Dirt/gravel shoulder near highway
+        // Dirt/gravel shoulder near highway and sandy/muddy canal bank
         const shoulderBlend = 1 - Math.min(1, Math.max(0, (Math.abs(vx) - 9) / 8));
         if (shoulderBlend > 0) {
           tmp.lerp(shoulder, shoulderBlend * 0.75);
+        }
+        if (canalDistZ < 13.5) {
+          const bankColorT = 1 - Math.min(1, Math.max(0, (canalDistZ - 8.5) / 5.0));
+          tmp.lerp(shoulder, bankColorT * 0.85);
         }
 
         const cIdx = i * 3;
@@ -322,6 +334,12 @@
     }
 
     getHeightAt(x, z) {
+      // Smoothly follow the raised 3D highway bridge deck over the river canal (z = 90..120)
+      if (Math.abs(x) <= 9.2 && z >= 90 && z <= 120) {
+        const t = (z - 90) / 30;
+        return 0.12 + Math.sin(t * Math.PI) * 0.95;
+      }
+
       const halfW = this.width * 0.5;
       const halfD = this.depth * 0.5;
       const u = (x + halfW) / this.width;
@@ -459,11 +477,26 @@
 
     const terrain = new TerrainDeformation(scene, materials);
 
-    // 1. Multi-lane Asphalt Highway (Z: -155..275) + Cross-Streets
-    const roadMesh = new THREE.Mesh(new THREE.BoxGeometry(16, 0.16, 430), materials.asphalt);
-    roadMesh.position.set(0, 0.06, 60);
-    roadMesh.receiveShadow = true;
-    scene.add(roadMesh);
+    // 1. Multi-lane Asphalt Highway (split around River Canal Bridge at z = 90..120) + Cross-Streets
+    const roadSegments = [
+      { zStart: -155, zEnd: 90 },
+      { zStart: 120, zEnd: 275 }
+    ];
+    roadSegments.forEach((seg) => {
+      const len = seg.zEnd - seg.zStart;
+      const midZ = (seg.zStart + seg.zEnd) * 0.5;
+      const roadMesh = new THREE.Mesh(new THREE.BoxGeometry(16, 0.16, len), materials.asphalt);
+      roadMesh.position.set(0, 0.06, midZ);
+      roadMesh.receiveShadow = true;
+      scene.add(roadMesh);
+
+      [-9.5, 9.5].forEach((sx) => {
+        const sidewalk = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.24, len), materials.concrete);
+        sidewalk.position.set(sx, 0.11, midZ);
+        sidewalk.receiveShadow = true;
+        scene.add(sidewalk);
+      });
+    });
 
     const crossStreetZs = [-75, 55, 155, 205];
     crossStreetZs.forEach((cz) => {
@@ -473,18 +506,118 @@
       scene.add(cross);
     });
 
-    // Sidewalks & Curbs along main highway
-    [-9.5, 9.5].forEach((sx) => {
-      const sidewalk = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.24, 430), materials.concrete);
-      sidewalk.position.set(sx, 0.11, 60);
-      sidewalk.receiveShadow = true;
-      scene.add(sidewalk);
+    // 1b. Scenic River Canal Embankments & 3D Cable-Stayed Highway Bridge (z = 90..120, canal water at z = 94..116)
+    const waterBounds = {
+      x: 0,
+      z: 105,
+      width: 320,
+      depth: 22,
+      y: -0.65,
+      minX: -160,
+      maxX: 160,
+      minZ: 94,
+      maxZ: 116
+    };
+    const bridgeCenter = new THREE.Vector3(0, 1.07, 105);
+
+    // Canal stone/concrete retaining walls on North & South banks (leaving opening under bridge)
+    [-160, 160].forEach(() => {}); // noop clarity
+    [93.6, 116.4].forEach((wallZ) => {
+      [-85, 85].forEach((wx) => {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(148, 2.6, 1.2), materials.concrete);
+        wall.position.set(wx, -0.8, wallZ);
+        wall.receiveShadow = true;
+        wall.castShadow = true;
+        scene.add(wall);
+      });
     });
+
+    // Bridge Group (deck segments matching terrain.getHeightAt arch, piers, pylons, cables, railings)
+    const bridgeGroup = new THREE.Group();
+    const bridgeSegs = 12;
+    const bridgeLen = 30;
+    const segLen = bridgeLen / bridgeSegs;
+    const pylonMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.25 });
+    const cableMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.7 });
+    const bridgeBeaconMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+    for (let i = 0; i < bridgeSegs; i++) {
+      const z0 = 90 + i * segLen;
+      const z1 = z0 + segLen;
+      const zMid = (z0 + z1) * 0.5;
+      const t0 = (z0 - 90) / bridgeLen;
+      const t1 = (z1 - 90) / bridgeLen;
+      const y0 = 0.12 + Math.sin(t0 * Math.PI) * 0.95;
+      const y1 = 0.12 + Math.sin(t1 * Math.PI) * 0.95;
+      const yMid = (y0 + y1) * 0.5;
+      const slope = Math.atan2(y1 - y0, segLen);
+
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(16, 0.36, segLen + 0.15), materials.asphalt);
+      deck.position.set(0, yMid - 0.12, zMid);
+      deck.rotation.x = -slope;
+      deck.castShadow = true;
+      deck.receiveShadow = true;
+      bridgeGroup.add(deck);
+
+      [-9.0, 9.0].forEach((rx) => {
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.42, segLen + 0.15), materials.concrete);
+        curb.position.set(rx, yMid - 0.08, zMid);
+        curb.rotation.x = -slope;
+        curb.castShadow = true;
+        curb.receiveShadow = true;
+        bridgeGroup.add(curb);
+
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.95, segLen + 0.12), pylonMat);
+        rail.position.set(rx * 1.08, yMid + 0.5, zMid);
+        rail.rotation.x = -slope;
+        rail.castShadow = true;
+        bridgeGroup.add(rail);
+      });
+    }
+
+    // Bridge Piers in riverbed
+    [-6.5, 6.5].forEach((px) => {
+      [97, 113].forEach((pz) => {
+        const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.95, 3.6, 10), materials.concrete);
+        pier.position.set(px, -1.1, pz);
+        pier.castShadow = true;
+        pier.receiveShadow = true;
+        bridgeGroup.add(pier);
+      });
+    });
+
+    // Twin Cable-Stayed Pylons at z = 105 + Stay Cables + Beacon Lights
+    [-9.8, 9.8].forEach((px) => {
+      const pylon = new THREE.Mesh(new THREE.BoxGeometry(1.1, 13.5, 1.4), pylonMat);
+      pylon.position.set(px, 6.8, 105);
+      pylon.castShadow = true;
+      bridgeGroup.add(pylon);
+
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 8), bridgeBeaconMat);
+      beacon.position.set(px, 13.8, 105);
+      bridgeGroup.add(beacon);
+
+      [-11, -6, 6, 11].forEach((dz) => {
+        const anchorZ = 105 + dz;
+        const t = (anchorZ - 90) / bridgeLen;
+        const anchorY = 0.25 + Math.sin(t * Math.PI) * 0.95;
+        const topPos = new THREE.Vector3(px, 12.6, 105);
+        const botPos = new THREE.Vector3(px, anchorY, anchorZ);
+        const cableVec = new THREE.Vector3().subVectors(botPos, topPos);
+        const cableLen = cableVec.length();
+        const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, cableLen, 6), cableMat);
+        cable.position.copy(topPos).addScaledVector(cableVec, 0.5);
+        cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), cableVec.normalize());
+        bridgeGroup.add(cable);
+      });
+    });
+    scene.add(bridgeGroup);
 
     // Dashed Yellow Center Lane Markings & Crosswalks
     const yellowLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     const whiteLineMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
     for (let z = -148; z <= 268; z += 8) {
+      if (z >= 90 && z <= 120) continue;
       const centerDash = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.02, 4.2), yellowLineMat);
       centerDash.position.set(0, 0.15, z);
       scene.add(centerDash);
@@ -733,8 +866,9 @@
         const side = i % 2 === 0 ? -1 : 1;
         const laneOffset = 34 + (i % 3) * 14;
         const z = zStart + ((i + 0.5) / count) * (zEnd - zStart);
-        // Avoid cross-streets
+        // Avoid cross-streets and river canal
         if (crossStreetZs.some((cz) => Math.abs(z - cz) < 9)) continue;
+        if (Math.abs(z - 105) < 16) continue;
 
         const w = 8 + (i % 4) * 2.5;
         const d = 8 + ((i + 2) % 3) * 2.5;
@@ -897,7 +1031,9 @@
       tollGates,
       roadWaypoints,
       sidewalkWaypoints,
-      streetLamps
+      streetLamps,
+      waterBounds,
+      bridgeCenter
     };
   }
 

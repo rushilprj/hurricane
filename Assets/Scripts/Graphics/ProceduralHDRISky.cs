@@ -386,7 +386,50 @@ namespace Hurricane.Graphics
                 DynamicGI.UpdateEnvironment();
 
             if (reflectionProbe != null)
+            {
                 reflectionProbe.RenderProbe();
+                if (reflectionProbe.texture != null)
+                {
+                    RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
+                    RenderSettings.customReflectionTexture = reflectionProbe.texture;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Refreshes the scene IBL environment map (ReflectionProbe + RenderSettings.customReflectionTexture + DynamicGI).
+        /// </summary>
+        public void RefreshEnvironmentMap()
+        {
+            if (reflectionProbe == null)
+                reflectionProbe = FindFirstObjectByType<ReflectionProbe>();
+
+            if (reflectionProbe != null)
+            {
+                reflectionProbe.mode = ReflectionProbeMode.Realtime;
+                reflectionProbe.refreshMode = ReflectionProbeRefreshMode.ViaScripting;
+            }
+
+            ForceEnvironmentRefresh();
+        }
+
+        private bool _ultraPathTracingGI;
+        public bool IsUltraPathTracingGI => _ultraPathTracingGI;
+
+        /// <summary>
+        /// Toggles Ultra Path-Tracing / Multi-Bounce GI simulation mode (boosted reflection bounces, IBL intensity, and ambient GI).
+        /// </summary>
+        public void SetUltraPathTracingGI(bool enabled)
+        {
+            _ultraPathTracingGI = enabled;
+            RenderSettings.reflectionBounces = enabled ? 5 : 1;
+            RenderSettings.reflectionIntensity = enabled ? 1.45f : 1.0f;
+            RenderSettings.ambientIntensity = enabled ? 1.30f : 1.0f;
+
+            if (reflectionProbe != null)
+                reflectionProbe.intensity = enabled ? 1.40f : 1.0f;
+
+            RefreshEnvironmentMap();
         }
 
         public ProceduralHDRISkyProfile GetProfileForSeason(SkySeasonPreset preset)

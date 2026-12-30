@@ -113,7 +113,7 @@ namespace Hurricane.Editor
             volumetricLighting.EnsureResources();
             volumetricLighting.CreateSunShafts(5, 42f);
 
-            // 2. Create 3D World (Terrain, Roads, 3 Cities, 3 Safehouses, Landmarks, Gates, Signals, Cars+TrafficAI, Police, NPCs)
+            // 2. Create 3D World (Terrain, Roads, 3 Cities, 3 Safehouses, Landmarks, River Canal + Bridge, Gates, Signals, Cars+TrafficAI, Police, NPCs)
             GameObject worldRoot = new GameObject(WorldRootName);
             BuildWorldGeometryAndSystems(
                 worldRoot,
@@ -121,6 +121,7 @@ namespace Hurricane.Editor
                 wantedSystem,
                 robinMission,
                 proceduralPbr,
+                proceduralSky,
                 volumetricLighting,
                 out Terrain worldTerrain,
                 out Transform[] drugBagPoints,
@@ -197,15 +198,15 @@ namespace Hurricane.Editor
             EditorSceneManager.SaveScene(activeScene);
             AssetDatabase.SaveAssets();
 
-            Debug.Log("[HurricaneSceneBuilder] Complete 3D World, Road Network, 3 Safehouses, Multi-Part Cars + TrafficAI, NPCs, Adam 3D Player + WeaponVisuals, Terrain, PBR, Sky, Volumetrics, Post-Processing, Weather, VFX, Audio, Minimap, Bridge, and Mobile+PC HUD built and saved!");
+            Debug.Log("[HurricaneSceneBuilder] Complete 3D World, Road Network, River Canal + Bridge + Water/Planar Reflections, 3 Safehouses, Multi-Part Cars + TrafficAI, NPCs, Adam 3D Player + WeaponVisuals, Terrain, PBR, Sky, Volumetrics, Post-Processing, Weather, VFX, Audio, Minimap, Bridge, and Mobile+PC HUD built and saved!");
             EditorUtility.DisplayDialog(
                 "Hurricane Builder",
                 "Complete 3D World & HUD built and saved!\n\n" +
                 "• 3D Adam Player + Procedural 3D WeaponVisuals\n" +
-                "• Full Road Network (Sidewalks, Curbs, Lane Lines, Crosswalks, Guardrails)\n" +
+                "• Full Road Network + 3D River Canal & Bridge (Water Shader + Planar Reflections)\n" +
                 "• 3 Buyable Safehouses (Small Town Starter, Mid-Tier Apt, Galaxy Villa)\n" +
                 "• Multi-Part Cars (Sedan, Sports, Police Cruiser, Mafia SUV) + TrafficAI + NPCs\n" +
-                "• Deformable Terrain + PBR + HDRI Sky + Volumetrics + Weather + Audio + Minimap\n" +
+                "• Deformable Terrain + PBR + HDRI Sky + ReflectionProbe + Volumetrics + Weather + Audio + Minimap\n" +
                 "• Mobile + PC HUD, Map, Safehouse, Weather, Shop, Phone/Passport, Jail & Robin",
                 "Awesome!");
         }
@@ -236,6 +237,9 @@ namespace Hurricane.Editor
             if (UnityEngine.Object.FindFirstObjectByType<ParticleSimulationManager>() == null) issues.Add("Missing ParticleSimulationManager");
             if (UnityEngine.Object.FindFirstObjectByType<TerrainDeformationSystem>() == null) issues.Add("Missing TerrainDeformationSystem");
             if (UnityEngine.Object.FindFirstObjectByType<Terrain>() == null) issues.Add("Missing Unity Terrain for TerrainDeformationSystem");
+            if (UnityEngine.Object.FindFirstObjectByType<WaterShaderController>() == null) issues.Add("Missing WaterShaderController on River Canal");
+            if (UnityEngine.Object.FindFirstObjectByType<PlanarReflectionController>() == null) issues.Add("Missing PlanarReflectionController on River Canal");
+            if (UnityEngine.Object.FindFirstObjectByType<ReflectionProbe>() == null) issues.Add("Missing ReflectionProbe (Environment Map)");
             if (UnityEngine.Object.FindFirstObjectByType<SafehouseManager>() == null) issues.Add("Missing SafehouseManager");
             if (UnityEngine.Object.FindFirstObjectByType<ProceduralAudioManager>() == null) issues.Add("Missing ProceduralAudioManager");
             if (UnityEngine.Object.FindFirstObjectByType<MinimapAndWorldMap>() == null) issues.Add("Missing MinimapAndWorldMap");
@@ -286,6 +290,7 @@ namespace Hurricane.Editor
             WantedSystem wantedSystem,
             RobinNetworkMission robinMission,
             ProceduralPBRGenerator proceduralPbr,
+            ProceduralHDRISky proceduralSky,
             VolumetricLightingController volumetricLighting,
             out Terrain worldTerrain,
             out Transform[] drugBagPoints,
@@ -518,8 +523,105 @@ namespace Hurricane.Editor
             CreateTollBorderGate("Gate_MidTier_To_GalaxyCity", gatesRoot.transform, new Vector3(3.5f, 0f, 298f), CityId.MidTierCity, CityId.GalaxyCity, 100, matGate, matBarrier);
             CreateTollBorderGate("Gate_GalaxyCity_To_MidTier", gatesRoot.transform, new Vector3(-3.5f, 0f, 312f), CityId.GalaxyCity, CityId.MidTierCity, 50, matGate, matBarrier);
 
+            // =========================================================================
+            // 5. RIVER CANAL & 3D BRIDGE (Water Shader + Planar Reflections + IBL Probe)
+            // =========================================================================
+            CreateRiverCanalAndBridge(worldRoot.transform, matRoad, matMidBuilding, matSidewalk, matGuardrail);
+            CreateSceneEnvironmentProbe(worldRoot.transform, proceduralSky);
+
             // Wire CityManager regions
             SetSerializedObjectList(cityManager, "regions", new UnityEngine.Object[] { smallRegion, midRegion, galaxyRegion });
+        }
+
+        private static void CreateRiverCanalAndBridge(
+            Transform parent,
+            Material roadMat,
+            Material concreteMat,
+            Material sidewalkMat,
+            Material guardrailMat)
+        {
+            const float canalZ = 282f;
+            const float waterY = -0.65f;
+
+            GameObject canalRoot = new GameObject("RiverCanal_And_Bridge");
+            canalRoot.transform.SetParent(parent);
+
+            // Concrete Canal Retaining Walls (North & South banks)
+            CreateBox("CanalWall_South", canalRoot.transform, new Vector3(0f, -0.4f, canalZ - 11.5f), new Vector3(300f, 2.2f, 1.2f), concreteMat);
+            CreateBox("CanalWall_North", canalRoot.transform, new Vector3(0f, -0.4f, canalZ + 11.5f), new Vector3(300f, 2.2f, 1.2f), concreteMat);
+
+            // Water Surface Plane (300m wide x 22m deep) with Hurricane/Water shader + WaterShaderController + PlanarReflectionController
+            GameObject waterObj = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            waterObj.name = "HurricaneRiverWater";
+            waterObj.transform.SetParent(canalRoot.transform);
+            waterObj.transform.position = new Vector3(0f, waterY, canalZ);
+            waterObj.transform.localScale = new Vector3(30f, 1f, 2.2f);
+            if (waterObj.TryGetComponent<Collider>(out var waterCol))
+            {
+                UnityEngine.Object.DestroyImmediate(waterCol);
+            }
+
+            Material waterMat = GetOrCreateWaterMaterial("Mat_HurricaneWater");
+            Renderer waterRenderer = waterObj.GetComponent<Renderer>();
+            if (waterRenderer != null && waterMat != null)
+            {
+                waterRenderer.sharedMaterial = waterMat;
+            }
+
+            WaterShaderController waterCtrl = waterObj.AddComponent<WaterShaderController>();
+            SetSerializedObjectRef(waterCtrl, "waterMaterialOverride", waterMat);
+            waterCtrl.InitializeWater();
+
+            PlanarReflectionController planarCtrl = waterObj.AddComponent<PlanarReflectionController>();
+            SetSerializedObjectFloat(planarCtrl, "waterPlaneY", waterY);
+            SetSerializedObjectBool(planarCtrl, "useTransformY", true);
+
+            // 3D Arched Highway Bridge over the Canal
+            CreateBox("Bridge_Deck", canalRoot.transform, new Vector3(0f, 0.75f, canalZ), new Vector3(16f, 0.55f, 26f), roadMat);
+            CreateBox("Bridge_Pier_W", canalRoot.transform, new Vector3(-7.2f, -0.5f, canalZ), new Vector3(1.6f, 3.0f, 24f), concreteMat);
+            CreateBox("Bridge_Pier_E", canalRoot.transform, new Vector3(7.2f, -0.5f, canalZ), new Vector3(1.6f, 3.0f, 24f), concreteMat);
+            CreateBox("Bridge_Railing_W", canalRoot.transform, new Vector3(-7.7f, 1.45f, canalZ), new Vector3(0.35f, 0.9f, 26f), guardrailMat);
+            CreateBox("Bridge_Railing_E", canalRoot.transform, new Vector3(7.7f, 1.45f, canalZ), new Vector3(0.35f, 0.9f, 26f), guardrailMat);
+            CreateBox("Bridge_Pylon_W", canalRoot.transform, new Vector3(-7.8f, 6.5f, canalZ), new Vector3(1.1f, 12f, 1.1f), sidewalkMat);
+            CreateBox("Bridge_Pylon_E", canalRoot.transform, new Vector3(7.8f, 6.5f, canalZ), new Vector3(1.1f, 12f, 1.1f), sidewalkMat);
+        }
+
+        private static void CreateSceneEnvironmentProbe(Transform parent, ProceduralHDRISky proceduralSky)
+        {
+            GameObject probeObj = new GameObject("HurricaneEnvironmentProbe");
+            probeObj.transform.SetParent(parent);
+            probeObj.transform.position = new Vector3(0f, 14f, 250f);
+
+            ReflectionProbe probe = probeObj.AddComponent<ReflectionProbe>();
+            probe.mode = UnityEngine.Rendering.ReflectionProbeMode.Realtime;
+            probe.refreshMode = UnityEngine.Rendering.ReflectionProbeRefreshMode.ViaScripting;
+            probe.timeSlicingMode = UnityEngine.Rendering.ReflectionProbeTimeSlicingMode.AllFacesAtOnce;
+            probe.size = new Vector3(450f, 120f, 750f);
+            probe.resolution = 256;
+            probe.intensity = 1.15f;
+
+            if (proceduralSky != null)
+            {
+                SetSerializedObjectRef(proceduralSky, "reflectionProbe", probe);
+                proceduralSky.RefreshEnvironmentMap();
+            }
+        }
+
+        private static Material GetOrCreateWaterMaterial(string matName)
+        {
+            if (!Directory.Exists(MaterialsFolder))
+            {
+                Directory.CreateDirectory(MaterialsFolder);
+            }
+
+            string path = $"{MaterialsFolder}/{matName}.mat";
+            Material existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (existing != null) return existing;
+
+            Shader shader = Shader.Find("Hurricane/Water") ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            Material mat = new Material(shader);
+            AssetDatabase.CreateAsset(mat, path);
+            return mat;
         }
 
         private static CityRegion CreateCityRegionVolume(GameObject parent, CityId cityId, Vector3 center, Vector3 size)

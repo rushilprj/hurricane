@@ -3,7 +3,14 @@
 
   const THREE = window.THREE;
   const HW = window.HurricaneWeb || {};
-  const { ProceduralPBR, ProceduralHDRISky, CinematicPostAndVolumetrics } = HW.Graphics || {};
+  const {
+    ProceduralPBR,
+    ProceduralHDRISky,
+    CinematicPostAndVolumetrics,
+    EnvironmentMap,
+    PlanarReflection,
+    WaterShader
+  } = HW.Graphics || {};
   const { TerrainDeformation, buildWorld } = HW.World || {};
   const {
     createHumanoidCharacter,
@@ -48,6 +55,7 @@
     city: 'Small Town (Gavn)',
     weather: 'summer',
     autoWeather: false,
+    ultraPt: false,
     bagsCollected: 0,
     bagsDelivered: 0,
     inCar: false,
@@ -83,6 +91,7 @@
   // --- RUNTIME REFERENCES ---
   let scene, camera, renderer, sunLight;
   let pbr, sky, volumetrics, world, vfx, audio;
+  let planarRef = null, waterMesh = null;
   let playerRig, weaponVisuals;
   let activeCar = null;
   let cars = [], police = [], pedestrians = [], projectiles = [];
@@ -159,6 +168,14 @@
 
     // 2. World & Deformable Terrain
     world = buildWorld(scene, pbr.materials, volumetrics);
+
+    // 2b. Planar Reflection & Animated Water Canal
+    if (world && world.waterBounds && PlanarReflection && WaterShader) {
+      planarRef = PlanarReflection.createPlanarReflection(512, 512, world.waterBounds.y);
+      waterMesh = WaterShader.createWaterMesh(world.waterBounds.width, world.waterBounds.depth, world.waterBounds.y, planarRef);
+      waterMesh.position.set(world.waterBounds.x, world.waterBounds.y, world.waterBounds.z);
+      scene.add(waterMesh);
+    }
 
     // 3. VFX & Procedural Audio
     vfx = new ParticleSimulation(scene);
@@ -259,6 +276,9 @@
     if (sky) sky.setSeason(season, sunLight);
     if (volumetrics) volumetrics.updateSeasonVolumetrics(season, targetFogDensity, 0);
     if (vfx) vfx.setWeather(season);
+    if (EnvironmentMap && renderer && scene) {
+      EnvironmentMap.updateEnvironmentMap(renderer, scene, scene);
+    }
 
     // Highlight active weather button
     ['summer', 'winter', 'monsoon'].forEach((s) => {
@@ -267,6 +287,11 @@
     });
     const autoBtn = document.getElementById('btnWeather_auto');
     if (autoBtn) autoBtn.classList.toggle('active-weather', !!state.autoWeather);
+    const ptBtn = document.getElementById('btnUltraPT');
+    if (ptBtn) ptBtn.classList.toggle('active-weather', !!state.ultraPt);
+    if (volumetrics && typeof volumetrics.setPathTracingMode === 'function') {
+      volumetrics.setPathTracingMode(!!state.ultraPt);
+    }
 
     showToast('Weather: ' + season.toUpperCase() + (state.autoWeather ? ' (AUTO)' : ''));
     updateHUD();
@@ -286,6 +311,18 @@
     if (autoBtn) autoBtn.classList.toggle('active-weather', state.autoWeather);
     saveState();
     showToast('Auto Weather Cycle: ' + (state.autoWeather ? 'ON' : 'OFF'));
+  };
+
+  window.toggleUltraPT = function () {
+    if (audio) audio.playUiClick();
+    state.ultraPt = !state.ultraPt;
+    if (volumetrics && typeof volumetrics.setPathTracingMode === 'function') {
+      volumetrics.setPathTracingMode(state.ultraPt);
+    }
+    const ptBtn = document.getElementById('btnUltraPT');
+    if (ptBtn) ptBtn.classList.toggle('active-weather', state.ultraPt);
+    saveState();
+    showToast('Ultra Path-Tracing GI: ' + (state.ultraPt ? 'ON' : 'OFF'));
   };
 
   function triggerMonsoonLightning() {
@@ -1059,6 +1096,21 @@
 
     // Minimap & GPS Distance
     drawMinimap(target);
+
+    if (waterMesh && waterMesh.userData && typeof waterMesh.userData.updateWater === 'function') {
+      waterMesh.userData.updateWater(
+        dt,
+        sunLight ? sunLight.position : null,
+        sunLight ? sunLight.color : null,
+        scene.fog ? scene.fog.color : null,
+        scene.fog ? scene.fog.color : null,
+        currentFogDensity
+      );
+    }
+    if (planarRef && typeof planarRef.render === 'function') {
+      planarRef.render(renderer, scene, camera, waterMesh);
+    }
+
     renderer.render(scene, camera);
   }
 
