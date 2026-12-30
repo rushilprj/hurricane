@@ -41,16 +41,18 @@ export default {
       const assetResponse = await env.ASSETS.fetch(request);
       const contentType = assetResponse.headers.get("content-type") || "";
 
-      if (env.GOOGLE_SITE_VERIFICATION && contentType.includes("text/html")) {
-        const token = String(env.GOOGLE_SITE_VERIFICATION).trim();
-        const html = await assetResponse.text();
-        const updatedHtml = html.includes(GSC_META_PLACEHOLDER)
-          ? html.replaceAll(GSC_META_PLACEHOLDER, token)
-          : html;
+      if (contentType.includes("text/html")) {
+        let html = await assetResponse.text();
+        if (env.GOOGLE_SITE_VERIFICATION && html.includes(GSC_META_PLACEHOLDER)) {
+          const token = String(env.GOOGLE_SITE_VERIFICATION).trim();
+          html = html.replaceAll(GSC_META_PLACEHOLDER, token);
+        }
 
         const headers = new Headers(assetResponse.headers);
+        headers.set("content-type", "text/html; charset=utf-8");
         headers.delete("content-length");
-        return new Response(updatedHtml, {
+        headers.delete("content-encoding");
+        return new Response(request.method === "HEAD" ? null : html, {
           status: assetResponse.status,
           statusText: assetResponse.statusText,
           headers
