@@ -12,6 +12,7 @@
   <meta name="google-site-verification" content="HURRICANE_GSC_TOKEN_PLACEHOLDER" />
   <link rel="canonical" href="https://hurricane.rushilprajapati99.workers.dev/" />
   <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/og-card.svg" type="image/svg+xml" />
 
   <!-- Open Graph -->
   <meta property="og:type" content="website" />
@@ -282,8 +283,10 @@
       background: rgba(15, 23, 42, 0.78); color: #fff; font-weight: 800; font-size: 11px;
     }
     #controlsHint {
-      position: absolute; bottom: 60px; left: 12px; font-size: 11px; color: #94a3b8;
-      background: rgba(9, 13, 24, 0.65); padding: 5px 9px; border-radius: 8px;
+      position: absolute; bottom: 66px; left: 50%; transform: translateX(-50%);
+      font-size: 11px; color: #cbd5e1; white-space: nowrap;
+      background: rgba(9, 13, 24, 0.78); padding: 4px 12px; border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.2);
     }
     @media (max-width: 720px) { #controlsHint { display: none; } }
   </style>
@@ -408,7 +411,7 @@
   </article>
 </section>
 
-<script src="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script>
 const SAVE_KEY = "hurricane_webgl_save_v1";
 let state = {
@@ -545,9 +548,12 @@ function init3D() {
 
   // Player Character
   playerGroup = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 1.1, 4, 8), new THREE.MeshStandardMaterial({ color: 0x38bdf8 }));
-  body.position.y = 1.0; body.castShadow = true;
-  playerGroup.add(body);
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.4, 1.25, 10), bodyMat);
+  body.position.y = 0.85; body.castShadow = true;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 12), new THREE.MeshStandardMaterial({ color: 0xfde68a }));
+  head.position.y = 1.7; head.castShadow = true;
+  playerGroup.add(body, head);
   playerGroup.position.set(0, 0, -65);
   scene.add(playerGroup);
 
@@ -643,8 +649,8 @@ function startGame() {
   document.getElementById("loginOverlay").style.display = "none";
   document.getElementById("hud").style.display = "block";
   if (touchMode) document.getElementById("touchControls").style.display = "block";
-  init3D();
   updateHUD();
+  init3D();
   showToast("Welcome " + state.name + "! Buy a Phone first.");
 }
 
