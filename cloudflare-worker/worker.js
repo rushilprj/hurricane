@@ -62,7 +62,7 @@ export default {
       return assetResponse;
     }
 
-    // 4. Fallback: serve WebPreview/index.html when env.ASSETS is not yet bound
+    // 4. Fallback: serve WebPreview/index.html & WebPreview/js/*.js when env.ASSETS is not yet bound
     if (pathname === "/" || pathname === "/index.html") {
       const upstream = await fetch(
         "https://raw.githubusercontent.com/rushilprj/hurricane/main/WebPreview/index.html",
@@ -76,10 +76,34 @@ export default {
             ? html.replaceAll(GSC_META_PLACEHOLDER, token)
             : html;
         }
-        return new Response(html, {
+        return new Response(request.method === "HEAD" ? null : html, {
           status: 200,
           headers: {
             "content-type": "text/html; charset=utf-8",
+            "cache-control": "public, max-age=60"
+          }
+        });
+      }
+    }
+
+    const ALLOWED_JS_MODULES = new Set([
+      "/js/pbr-sky.js",
+      "/js/world-terrain.js",
+      "/js/character-vehicles.js",
+      "/js/vfx-audio.js",
+      "/js/gameplay-ui.js"
+    ]);
+    if (ALLOWED_JS_MODULES.has(pathname) && (request.method === "GET" || request.method === "HEAD")) {
+      const upstream = await fetch(
+        `https://raw.githubusercontent.com/rushilprj/hurricane/main/WebPreview${pathname}`,
+        { cf: { cacheTtl: 60, cacheEverything: true } }
+      );
+      if (upstream.ok) {
+        const js = request.method === "HEAD" ? null : await upstream.text();
+        return new Response(js, {
+          status: 200,
+          headers: {
+            "content-type": "application/javascript; charset=utf-8",
             "cache-control": "public, max-age=60"
           }
         });
